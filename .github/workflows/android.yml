@@ -18,14 +18,18 @@ jobs:
           rustc --version
       - name: Install cargo-apk2
         run: cargo install cargo-apk2 --version 1.6.0 --locked
+      - name: Create temporary test signing key
+        run: keytool -genkeypair -keystore "$RUNNER_TEMP/test.keystore" -storepass android -keypass android -alias androiddebugkey -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
       - name: Build Android APK
         env:
           ANDROID_NDK_ROOT: /usr/local/lib/android/sdk/ndk/27.3.13750724
-        run: cargo apk2 build --target aarch64-linux-android
+          CARGO_APK_RELEASE_KEYSTORE: ${{ runner.temp }}/test.keystore
+          CARGO_APK_RELEASE_KEYSTORE_PASSWORD: android
+        run: cargo apk2 build --release --target aarch64-linux-android
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: bevy-fullscreen-debug-apk
-          path: target/debug/apk/bevy-fullscreen.apk
+          name: bevy-fullscreen-optimized-test-apk
+          path: target/release/apk/bevy-fullscreen.apk
           if-no-files-found: error
           retention-days: 30
