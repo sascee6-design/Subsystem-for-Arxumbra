@@ -10,26 +10,31 @@ jobs:
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
-      - name: Install Rust Android target
+      - name: Install pinned nightly Rust and Android target
         run: |
-          rustup update stable
-          rustup default stable
-          rustup target add aarch64-linux-android
+          rustup toolchain install nightly-2026-12-10 --profile minimal --target aarch64-linux-android
+          rustup default nightly-2026-12-10
           rustc --version
-      - name: Install cargo-apk2
+      - name: Install APK packager
         run: cargo install cargo-apk2 --version 1.6.0 --locked
-      - name: Create temporary test signing key
-        run: keytool -genkeypair -keystore "$RUNNER_TEMP/test.keystore" -storepass android -keypass android -alias androiddebugkey -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
-      - name: Build Android APK
-        env:
-          ANDROID_NDK_ROOT: /usr/local/lib/android/sdk/ndk/27.3.13750724
-          CARGO_APK_RELEASE_KEYSTORE: ${{ runner.temp }}/test.keystore
-          CARGO_APK_RELEASE_KEYSTORE_PASSWORD: android
-        run: cargo apk2 build --release --target aarch64-linux-android
+      - name: Restore permanent signing key
+        run: |
+          umask 077
+          printf '%s' '${{ secrets.ANDROID_KEYSTORE_BASE64 }}' | base64 --decode > "$RUNNER_TEMP/bevy-release.p12"
+      - name: Compile, package and sign release APK
+        run: |
+          ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/27.3.13750724 \
+          CARGO_APK_RELEASE_KEYSTORE="$RUNNER_TEMP/bevy-release.p12" \
+          CARGO_APK_RELEASE_KEYSTORE_PASSWORD='${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' \
+          cargo apk2 build --release --target aarch64-linux-android -- \
+            --config 'profile.release.opt-level=3' \
+            --config 'profile.release.lto="thin"' \
+            --config 'profile.release.codegen-units=1' \
+            --config 'profile.release.strip="symbols"'
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: bevy-fullscreen-optimized-test-apk
+          name: bevy-fullscreen-release
           path: target/release/apk/bevy-fullscreen.apk
           if-no-files-found: error
           retention-days: 30
