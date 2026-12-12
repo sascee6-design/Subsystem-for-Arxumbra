@@ -26,7 +26,7 @@ fn setup(mut commands: Commands) {
     commands.spawn(Node {
         width: percent(100), height: percent(100),
         justify_content: JustifyContent::FlexStart,
-        align_items: AlignItems::Stretch,
+        align_items: AlignItems::Start,
         padding: UiRect::all(px(16)),
         ..default()
     }).with_children(|screen| {
