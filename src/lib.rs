@@ -6,7 +6,35 @@ pub fn main() {
     fullscreen();
 
     App::new()
-        .add_plugins(DefaultPlugins)
+        .add_plugins((
+            bevy::app::PanicHandlerPlugin,
+            bevy::log::LogPlugin::default(),
+            bevy::app::TaskPoolPlugin::default(),
+            bevy::diagnostic::FrameCountPlugin,
+            bevy::time::TimePlugin,
+            bevy::transform::TransformPlugin,
+            bevy::diagnostic::DiagnosticsPlugin,
+            bevy::input::InputPlugin,
+            bevy::input_focus::InputFocusPlugin,
+            bevy::input_focus::InputDispatchPlugin,
+            bevy::window::WindowPlugin::default(),
+            bevy::a11y::AccessibilityPlugin,
+            bevy::asset::AssetPlugin::default(),
+            bevy::winit::WinitPlugin::default(),
+        ))
+        .add_plugins((
+            bevy::render::RenderPlugin::default(),
+            bevy::image::ImagePlugin::default(),
+            bevy::mesh::MeshPlugin,
+            bevy::camera::CameraPlugin,
+            bevy::render::pipelined_rendering::PipelinedRenderingPlugin,
+            bevy::core_pipeline::CorePipelinePlugin,
+            bevy::sprite::SpritePlugin,
+            bevy::sprite_render::SpriteRenderPlugin,
+            bevy::text::TextPlugin,
+            bevy::ui::UiPlugin,
+            bevy::ui_render::UiRenderPlugin,
+        ))
         .insert_resource(bevy::winit::WinitSettings::desktop_app())
         .insert_resource(ClearColor(Color::srgb(0.055, 0.055, 0.055)))
         .add_systems(Startup, setup)
