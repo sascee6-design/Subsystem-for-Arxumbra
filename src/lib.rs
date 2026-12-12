@@ -50,12 +50,11 @@ fn setup(mut commands: Commands) {
                 width: percent(100), max_width: px(680),
                 flex_direction: FlexDirection::Column,
                 padding: UiRect::all(px(24)), row_gap: px(24),
-                border: UiRect::all(px(2)),
+                border: UiRect::all(px(2)), border_radius: BorderRadius::all(px(14)),
                 ..default()
             },
             BackgroundColor(Color::srgb(0.095, 0.095, 0.095)),
             BorderColor::all(Color::srgb(0.20, 0.20, 0.20)),
-            BorderRadius::all(px(14)),
         )).with_children(|card| {
             card.spawn(Node {
                 align_items: AlignItems::Center, column_gap: px(20), ..default()
@@ -65,9 +64,8 @@ fn setup(mut commands: Commands) {
                     .with_children(|icon| {
                         for (x, y, w, h) in [(4, 6, 4, 26), (4, 6, 30, 4), (4, 18, 24, 4), (4, 30, 27, 4)] {
                             icon.spawn((
-                                Node { position_type: PositionType::Absolute, left: px(x), top: px(y), width: px(w), height: px(h), ..default() },
+                                Node { position_type: PositionType::Absolute, left: px(x), top: px(y), width: px(w), height: px(h), border_radius: BorderRadius::all(px(2)), ..default() },
                                 BackgroundColor(Color::srgb(0.88, 0.88, 0.88)),
-                                BorderRadius::all(px(2)),
                             ));
                         }
                     });
@@ -96,34 +94,29 @@ fn setup(mut commands: Commands) {
                 ));
                 // This button is deliberately inert: no click handler or action.
                 row.spawn((
-                    Button,
                     Node {
                         min_width: px(156), height: px(56),
                         align_items: AlignItems::Center, justify_content: JustifyContent::Center,
-                        column_gap: px(12), border: UiRect::all(px(1)),
+                        column_gap: px(12), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(10)),
                         ..default()
                     },
                     BackgroundColor(Color::srgb(0.20, 0.20, 0.20)),
                     BorderColor::all(Color::srgb(0.34, 0.34, 0.34)),
-                    BorderRadius::all(px(10)),
                 )).with_children(|button| {
                     // Stylized rocket drawn as a small pill and its fins.
                     button.spawn(Node { position_type: PositionType::Relative, width: px(22), height: px(29), ..default() })
                         .with_children(|icon| {
                             icon.spawn((
-                                Node { position_type: PositionType::Absolute, left: px(4), top: px(1), width: px(14), height: px(24), ..default() },
+                                Node { position_type: PositionType::Absolute, left: px(4), top: px(1), width: px(14), height: px(24), border_radius: BorderRadius::all(px(7)), ..default() },
                                 BackgroundColor(Color::srgb(0.88, 0.88, 0.88)),
-                                BorderRadius::all(px(7)),
                             ));
                             icon.spawn((
-                                Node { position_type: PositionType::Absolute, left: px(0), top: px(18), width: px(22), height: px(5), ..default() },
+                                Node { position_type: PositionType::Absolute, left: px(0), top: px(18), width: px(22), height: px(5), border_radius: BorderRadius::all(px(2)), ..default() },
                                 BackgroundColor(Color::srgb(0.88, 0.88, 0.88)),
-                                BorderRadius::all(px(2)),
                             ));
                             icon.spawn((
-                                Node { position_type: PositionType::Absolute, left: px(8), top: px(8), width: px(6), height: px(6), ..default() },
+                                Node { position_type: PositionType::Absolute, left: px(8), top: px(8), width: px(6), height: px(6), border_radius: BorderRadius::MAX, ..default() },
                                 BackgroundColor(Color::srgb(0.20, 0.20, 0.20)),
-                                BorderRadius::MAX,
                             ));
                         });
                     button.spawn((
