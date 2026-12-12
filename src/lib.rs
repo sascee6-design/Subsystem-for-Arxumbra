@@ -1,3 +1,5 @@
+mod menu_logic;
+
 use bevy::prelude::*;
 
 #[derive(Component)]
@@ -10,6 +12,7 @@ pub fn main() {
 
     App::new()
         .add_plugins(DefaultPlugins)
+        .insert_resource(bevy::winit::WinitSettings::mobile())
         .insert_resource(ClearColor(Color::srgb(0.025, 0.04, 0.10)))
         .add_systems(Startup, setup)
         .add_systems(Update, toggle_menu)
@@ -42,24 +45,41 @@ fn fullscreen() {
 fn setup(mut commands: Commands) {
     commands.spawn(Camera2d);
     commands.spawn((
-        Node { position_type: PositionType::Absolute, left: px(0), top: px(0), width: percent(33.333333), height: percent(100), display: Display::None, ..default() },
-        BackgroundColor(Color::srgb(0.12, 0.16, 0.23)), Menu,
-    )).with_children(|parent| {
-        parent.spawn((
-            Node { position_type: PositionType::Absolute, right: px(0), top: px(0), width: px(2), height: percent(100), ..default() },
-            BackgroundColor(Color::srgb(0.55, 0.75, 0.95)),
-        ));
-    });
-    commands.spawn((
-        Text::new("☰"), TextFont { font_size: FontSize::Px(32.0), ..default() },
-        TextColor(Color::WHITE),
-        Node { position_type: PositionType::Absolute, top: px(16), left: px(16), width: px(64), height: px(64), ..default() },
-        ZIndex(10),
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(0), top: px(0), width: percent(100.0 / 3.0), height: percent(100),
+            border: UiRect { right: px(2), ..default() },
+            display: Display::None,
+            ..default()
+        },
+        BackgroundColor(Color::srgb(0.12, 0.16, 0.23)),
+        BorderColor::all(Color::srgb(0.55, 0.75, 0.95)),
+        Menu,
     ));
+    // Draw the button as geometry, independent of the default font's glyph coverage.
+    commands.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            top: px(16), left: px(16), width: px(64), height: px(64),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            row_gap: px(6),
+            ..default()
+        },
+        ZIndex(10),
+    )).with_children(|parent| {
+        for _ in 0..3 {
+            parent.spawn((
+                Node { width: px(30), height: px(3), ..default() },
+                BackgroundColor(Color::WHITE),
+            ));
+        }
+    });
 }
 
 fn toggle_menu(touches: Res<Touches>, mouse: Res<ButtonInput<MouseButton>>, windows: Query<&Window>, mut menu: Query<&mut Node, With<Menu>>) {
-    let within_button = |p: Vec2| p.x >= 0.0 && p.x < 96.0 && p.y >= 0.0 && p.y < 96.0;
+    let within_button = |p: Vec2| menu_logic::hit_button(p.x, p.y);
     let touched = touches.iter_just_pressed().any(|touch| within_button(touch.position()));
     let clicked = mouse.just_pressed(MouseButton::Left)
         && windows.single().ok().and_then(Window::cursor_position).is_some_and(within_button);

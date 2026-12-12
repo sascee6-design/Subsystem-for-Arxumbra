@@ -15,6 +15,10 @@ jobs:
           rustup toolchain install nightly-2026-12-10 --profile minimal --target aarch64-linux-android
           rustup default nightly-2026-12-10
           rustc --version
+      - name: Test menu hit detection
+        run: |
+          rustc --edition 2024 --test src/menu_logic.rs -o "$RUNNER_TEMP/menu-tests"
+          "$RUNNER_TEMP/menu-tests"
       - name: Install APK packager
         run: cargo install cargo-apk2 --version 1.6.0 --locked
       - name: Restore permanent signing key
