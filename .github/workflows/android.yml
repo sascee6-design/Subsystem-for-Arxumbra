@@ -1,0 +1,31 @@
+name: Android APK
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust Android target
+        run: |
+          rustup update stable
+          rustup default stable
+          rustup target add aarch64-linux-android
+          rustc --version
+      - name: Install cargo-apk2
+        run: cargo install cargo-apk2 --version 1.6.0 --locked
+      - name: Build Android APK
+        env:
+          ANDROID_NDK_ROOT: /usr/local/lib/android/sdk/ndk/27.3.13750724
+        run: cargo apk2 build --target aarch64-linux-android
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: bevy-fullscreen-debug-apk
+          path: target/debug/apk/bevy-fullscreen.apk
+          if-no-files-found: error
+          retention-days: 30
