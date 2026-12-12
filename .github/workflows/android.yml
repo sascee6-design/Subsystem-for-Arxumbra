@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install pinned nightly Rust and Android target
         run: |
           rustup toolchain install nightly-2026-12-10 --profile minimal --target aarch64-linux-android
@@ -24,13 +24,13 @@ jobs:
       - name: Compile, package and sign release APK
         run: |
           mkdir -p .cargo
-          printf '[profile.release]\nopt-level = 3\nlto = "thin"\ncodegen-units = 1\nstrip = "symbols"\n' > .cargo/config.toml
+          printf '[profile.release]\nopt-level = 3\nlto = "thin"\ncodegen-units = 1\nstrip = "symbols"\ndebug = false\ndebug-assertions = false\nincremental = false\npanic = "abort"\n' > .cargo/config.toml
           ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/27.3.13750724 \
           CARGO_APK_RELEASE_KEYSTORE="$RUNNER_TEMP/bevy-release.p12" \
           CARGO_APK_RELEASE_KEYSTORE_PASSWORD='${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' \
           cargo apk2 build --release --target aarch64-linux-android
       - name: Upload APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: bevy-fullscreen-release
           path: target/release/apk/bevy-fullscreen.apk

@@ -7,7 +7,7 @@ pub fn main() {
 
     App::new()
         .add_plugins(DefaultPlugins)
-        .insert_resource(bevy::winit::WinitSettings::mobile())
+        .insert_resource(bevy::winit::WinitSettings::desktop_app())
         .insert_resource(ClearColor(Color::srgb(0.055, 0.055, 0.055)))
         .add_systems(Startup, setup)
         .run();
@@ -16,38 +16,23 @@ pub fn main() {
 #[cfg(target_os = "android")]
 fn fullscreen() {
     use bevy::android::{android_activity::WindowManagerFlags, ANDROID_APP};
-    use jni::{objects::JObject, JavaVM};
-
-    let Some(app) = ANDROID_APP.get() else { return };
-    app.set_window_flags(WindowManagerFlags::FULLSCREEN, WindowManagerFlags::FORCE_NOT_FULLSCREEN);
-    // Android's Java framework is invoked via JNI; no Java source or custom Activity.
-    // The fullscreen theme and native flag remain active if this call is rejected.
-    let result = (|| -> jni::errors::Result<()> {
-        let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast())? };
-        let mut env = vm.attach_current_thread()?;
-        let activity = unsafe { JObject::from_raw(app.activity_as_ptr().cast()) };
-        let window = env.call_method(&activity, "getWindow", "()Landroid/view/Window;", &[])?.l()?;
-        let view = env.call_method(&window, "getDecorView", "()Landroid/view/View;", &[])?.l()?;
-        let call = env.call_method(&view, "setSystemUiVisibility", "(I)V", &[jni::objects::JValue::Int(0x1706)]);
-        if call.is_err() { let _ = env.exception_clear(); }
-        call?;
-        Ok(())
-    })();
-    if let Err(error) = result { eprintln!("Immersive mode: {error}"); }
+    if let Some(app) = ANDROID_APP.get() {
+        app.set_window_flags(WindowManagerFlags::FULLSCREEN, WindowManagerFlags::FORCE_NOT_FULLSCREEN);
+    }
 }
 
 fn setup(mut commands: Commands) {
     commands.spawn(Camera2d);
     commands.spawn(Node {
         width: percent(100), height: percent(100),
-        justify_content: JustifyContent::Center,
-        align_items: AlignItems::Center,
+        justify_content: JustifyContent::FlexStart,
+        align_items: AlignItems::Stretch,
         padding: UiRect::all(px(16)),
         ..default()
     }).with_children(|screen| {
         screen.spawn((
             Node {
-                width: percent(100), max_width: px(680),
+                width: percent(100),
                 flex_direction: FlexDirection::Column,
                 padding: UiRect::all(px(24)), row_gap: px(24),
                 border: UiRect::all(px(2)), border_radius: BorderRadius::all(px(14)),
@@ -59,16 +44,34 @@ fn setup(mut commands: Commands) {
             card.spawn(Node {
                 align_items: AlignItems::Center, column_gap: px(20), ..default()
             }).with_children(|header| {
-                // File-tree icon: simple Bevy UI geometry, no image or glyph dependency.
-                header.spawn(Node { width: px(38), height: px(38), position_type: PositionType::Relative, ..default() })
-                    .with_children(|icon| {
-                        for (x, y, w, h) in [(4, 6, 4, 26), (4, 6, 30, 4), (4, 18, 24, 4), (4, 30, 27, 4)] {
-                            icon.spawn((
-                                Node { position_type: PositionType::Absolute, left: px(x), top: px(y), width: px(w), height: px(h), border_radius: BorderRadius::all(px(2)), ..default() },
-                                BackgroundColor(Color::srgb(0.88, 0.88, 0.88)),
-                            ));
-                        }
-                    });
+                // Folder icon is built from native UI primitives; no icon assets or font glyphs.
+                header.spawn(Node {
+                    width: px(42), height: px(38), position_type: PositionType::Relative,
+                    flex_shrink: 0.0, ..default()
+                }).with_children(|icon| {
+                    icon.spawn((
+                        Node { position_type: PositionType::Absolute, left: px(3), top: px(4),
+                            width: px(18), height: px(12), border: UiRect::all(px(2)),
+                            border_radius: BorderRadius::all(px(4)), ..default() },
+                        BackgroundColor(Color::srgb(0.095, 0.095, 0.095)),
+                        BorderColor::all(Color::srgb(0.89, 0.89, 0.89)),
+                    ));
+                    icon.spawn((
+                        Node { position_type: PositionType::Absolute, left: px(3), top: px(11),
+                            width: px(36), height: px(24), border: UiRect::all(px(2)),
+                            border_radius: BorderRadius::all(px(4)), ..default() },
+                        BackgroundColor(Color::srgb(0.095, 0.095, 0.095)),
+                        BorderColor::all(Color::srgb(0.89, 0.89, 0.89)),
+                    ));
+                    for (x, width) in [(10, 21), (10, 15)] {
+                        let y = if width == 21 { 19 } else { 25 };
+                        icon.spawn((
+                            Node { position_type: PositionType::Absolute, left: px(x), top: px(y),
+                                width: px(width), height: px(2), border_radius: BorderRadius::MAX, ..default() },
+                            BackgroundColor(Color::srgb(0.65, 0.65, 0.65)),
+                        ));
+                    }
+                });
                 header.spawn((
                     Text::new("Explorer"),
                     TextFont { font_size: FontSize::Px(32.0), ..default() },
