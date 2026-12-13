@@ -262,7 +262,7 @@ jobs:
         run: |
           mkdir -p .cargo delivery
           printf '[profile.release]\nopt-level = 3\nlto = "fat"\ncodegen-units = 1\nstrip = "none"\npanic = "abort"\n\n[build]\nrustflags = ["-C", "target-cpu=generic", "-Zlocation-detail=none", "-Zfmt-debug=none", "-Zshare-generics=yes", "-Clink-arg=-Wl,--gc-sections", "-Clink-arg=-Wl,--emit-relocs"]\n' > .cargo/config.toml
-          cargo build --release --features desktop-bin
+          cargo build --release --manifest-path Crates/desktop-bin/Cargo.toml
           BOLT="$(command -v llvm-bolt || true)"
           if [ -z "$BOLT" ]; then BOLT="$(ls /usr/lib/llvm-*/bin/llvm-bolt 2>/dev/null | head -n1 || true)"; fi
           if [ -z "$BOLT" ]; then
@@ -271,13 +271,13 @@ jobs:
             if [ -z "$BOLT" ]; then BOLT="$(ls /usr/lib/llvm-*/bin/llvm-bolt /usr/bin/llvm-bolt* 2>/dev/null | head -n1 || true)"; fi
           fi
           test -n "$BOLT"
-          "$BOLT" target/release/bevy-android-fullscreen -o "$RUNNER_TEMP/bevy-bolt"
+          "$BOLT" Crates/desktop-bin/target/release/desktop-bin -o "$RUNNER_TEMP/bevy-bolt"
           STRIP="$(command -v llvm-strip || true)"
           if [ -z "$STRIP" ]; then STRIP="$(ls /usr/lib/llvm-*/bin/llvm-strip 2>/dev/null | head -n1 || true)"; fi
           test -n "$STRIP"
           "$STRIP" --strip-all "$RUNNER_TEMP/bevy-bolt"
           cp "$RUNNER_TEMP/bevy-bolt" delivery/bevy-android-fullscreen
-          cp Cargo.lock delivery/
+          cp Crates/desktop-bin/Cargo.lock delivery/
           (cd delivery && sha256sum bevy-android-fullscreen Cargo.lock > SHA256SUMS)
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
