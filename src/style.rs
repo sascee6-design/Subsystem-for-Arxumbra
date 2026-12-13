@@ -293,7 +293,7 @@ pub struct Icons {
     pub point: Handle<Image>,
 }
 
-fn brand_image() -> Image {
+fn art_image(data: &[u8]) -> Image {
     Image::new(
         Extent3d {
             width: 128,
@@ -301,7 +301,7 @@ fn brand_image() -> Image {
             depth_or_array_layers: 1,
         },
         TextureDimension::D2,
-        include_bytes!("explorer_icon.rgba").to_vec(),
+        data.to_vec(),
         TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
     )
@@ -309,14 +309,14 @@ fn brand_image() -> Image {
 
 pub fn bake_icons(mut images: ResMut<Assets<Image>>, mut commands: Commands) {
     commands.insert_resource(Icons {
-        brand: images.add(brand_image()),
-        folder: images.add(image_from(raster_icon(0), ICON_SIZE, ICON_SIZE)),
-        archive: images.add(image_from(raster_icon(1), ICON_SIZE, ICON_SIZE)),
+        brand: images.add(art_image(include_bytes!("explorer_icon.rgba"))),
+        folder: images.add(art_image(include_bytes!("icon_folder.rgba"))),
+        archive: images.add(art_image(include_bytes!("icon_archive.rgba"))),
         home: images.add(image_from(raster_icon(2), ICON_SIZE, ICON_SIZE)),
-        text: images.add(image_from(raster_icon(3), ICON_SIZE, ICON_SIZE)),
-        video: images.add(image_from(raster_icon(4), ICON_SIZE, ICON_SIZE)),
-        image: images.add(image_from(raster_icon(5), ICON_SIZE, ICON_SIZE)),
-        music: images.add(image_from(raster_icon(6), ICON_SIZE, ICON_SIZE)),
+        text: images.add(art_image(include_bytes!("icon_file.rgba"))),
+        video: images.add(art_image(include_bytes!("icon_video.rgba"))),
+        image: images.add(art_image(include_bytes!("icon_image.rgba"))),
+        music: images.add(art_image(include_bytes!("icon_music.rgba"))),
         plus: images.add(image_from(raster_icon(7), ICON_SIZE, ICON_SIZE)),
         sort: images.add(image_from(raster_icon(8), ICON_SIZE, ICON_SIZE)),
         cube: images.add(image_from(raster_icon(9), ICON_SIZE, ICON_SIZE)),

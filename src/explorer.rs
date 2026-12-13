@@ -973,7 +973,7 @@ pub fn redraw(
                                         }
                                         row.with_children(|row| {
                                             cell(row, px(16), |left| {
-                                                icon_box(left, handle, 18.0);
+                                                icon_box(left, handle, 40.0);
                                                 left.spawn((
                                                     Text::new(&entry.name),
                                                     TextFont {
@@ -1112,7 +1112,7 @@ fn icon_box(parent: &mut ChildSpawnerCommands, handle: &Handle<Image>, dimension
             BorderColor::all(Color::srgb(0.133, 0.133, 0.133)),
         ))
         .with_children(|badge| {
-            icon(badge, handle, dimension, Color::srgb(0.941, 0.941, 0.941));
+            icon(badge, handle, dimension, Color::srgb(1.0, 1.0, 1.0));
         });
 }
 
@@ -1161,7 +1161,7 @@ fn menu_item(parent: &mut ChildSpawnerCommands, kind: u8, label: &str, handle: &
             },
         ))
         .with_children(|item| {
-            icon(item, handle, 16.0, Color::srgb(0.878, 0.878, 0.878));
+            icon(item, handle, 24.0, Color::srgb(1.0, 1.0, 1.0));
             item.spawn((
                 Text::new(label),
                 TextFont {
