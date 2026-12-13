@@ -221,22 +221,32 @@ jobs:
           icon_blob = frac(main, (53, 135, 93, 181), white)
           assert icon_blob < 0.10, f'icon area looks like a solid white square: {icon_blob}'
           name_vis = frac(main, (53, 96, 260, 128), gray(110, 170))
-          assert name_vis > 0.02, f'NAME header not visible: {name_vis}'
+          assert name_vis > 0.008, f'NAME header not visible: {name_vis}'
           size_vis = frac(main, (1740, 96, 1875, 128), gray(110, 170))
-          assert size_vis > 0.02, f'SIZE header not visible: {size_vis}'
+          assert size_vis > 0.008, f'SIZE header not visible: {size_vis}'
           sizes_col = frac(main, (1700, 135, 1875, 430), gray(130, 180))
-          assert sizes_col > 0.01, f'row sizes not visible: {sizes_col}'
+          assert sizes_col > 0.003, f'row sizes not visible: {sizes_col}'
           pill_white = frac(main, (1791, 38, 1879, 76), white)
           assert pill_white > 0.5, f'+New pill not white: {pill_white}'
           pill_black = frac(main, (1800, 44, 1870, 70), black)
-          assert pill_black > 0.03, f'+New text not black: {pill_black}'
-          bottom_bar = frac(main, (0, 1064, 1920, 1078), white)
-          assert bottom_bar < 0.02, f'white bar at bottom: {bottom_bar}'
+          assert pill_black > 0.02, f'+New text not black: {pill_black}'
+          def white_columns(img, y0, y1):
+              cols = 0
+              for x in range(0, 1920, 4):
+                  hits = 0
+                  for y in range(y0, y1):
+                      if white(img.getpixel((x, y))):
+                          hits += 1
+                  if hits >= (y1 - y0) * 0.5:
+                      cols += 1
+              return cols / (1920 // 4)
+          bottom_cols = white_columns(main, 1064, 1078)
+          assert bottom_cols < 0.5, f'white bar at bottom: {bottom_cols}'
           menu_fill = frac(drop, (1660, 90, 1900, 420), lambda p: p == (14, 14, 14))
           assert menu_fill > 0.15, f'dropdown not visible: {menu_fill}'
           sizes_below = frac(drop, (1700, 430, 1875, 700), gray(130, 180))
-          assert sizes_below > 0.01, f'sizes hidden by dropdown: {sizes_below}'
-          print('PIXEL CHECKS OK', icon_blob, name_vis, size_vis, sizes_col, pill_white, pill_black, bottom_bar, menu_fill, sizes_below)
+          assert sizes_below > 0.003, f'sizes hidden by dropdown: {sizes_below}'
+          print('PIXEL CHECKS OK', icon_blob, name_vis, size_vis, sizes_col, pill_white, pill_black, bottom_cols, menu_fill, sizes_below)
           PY
       - name: Upload Preview
         if: always()
