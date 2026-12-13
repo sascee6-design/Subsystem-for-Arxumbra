@@ -3,6 +3,7 @@ name = "bevy-android-fullscreen"
 version = "0.1.0"
 edition = "2024"
 publish = false
+autobins = false
 
 [lib]
 name = "bevy_android_fullscreen"
