@@ -682,12 +682,7 @@ pub fn redraw(
                                             BorderColor::all(Color::srgb(0.141, 0.141, 0.141)),
                                         ))
                                         .with_children(|badge| {
-                                            icon(
-                                                badge,
-                                                &icons.folder,
-                                                20.0,
-                                                Color::srgb(1.0, 1.0, 1.0),
-                                            );
+                                            icon(badge, &icons.brand, 40.0, Color::srgb(1.0, 1.0, 1.0));
                                         });
                                     brand.spawn((
                                         Text::new("Explorer"),

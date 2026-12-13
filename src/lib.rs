@@ -106,12 +106,12 @@ pub fn Window_initialization() {
         .insert_resource(bevy::winit::WinitSettings::desktop_app())
         .insert_resource(ClearColor(Color::srgb(0.0, 0.0, 0.0)))
         .insert_resource(explorer::Explorer::new())
-        .add_systems(Startup, (setup, style::bake_icons))
+        .add_systems(Startup, (style::bake_icons, setup).chain())
         .add_systems(Update, (explorer::input, explorer::redraw).chain())
         .run();
 }
 
-fn setup(mut commands: Commands) {
+fn setup(mut commands: Commands, icons: Res<style::Icons>) {
     commands.spawn(Camera2d);
     commands.spawn((explorer::ScreenRoot, Node {
         width: percent(100), height: percent(100),
@@ -135,31 +135,18 @@ fn setup(mut commands: Commands) {
                 align_items: AlignItems::Center, column_gap: px(20), ..style::node_base()
             }).with_children(|header| {
                 header.spawn(Node {
-                    width: px(42), height: px(38), position_type: PositionType::Relative,
+                    width: px(40), height: px(40), position_type: PositionType::Relative,
                     flex_shrink: 0.0, ..style::node_base()
                 }).with_children(|icon| {
                     icon.spawn((
-                        Node { position_type: PositionType::Absolute, left: px(3), top: px(4),
-                            width: px(18), height: px(12), border: UiRect::all(px(2)),
-                            border_radius: BorderRadius::all(px(4)), ..style::node_base() },
-                        BackgroundColor(Color::srgb(0.095, 0.095, 0.095)),
-                        BorderColor::all(Color::srgb(0.89, 0.89, 0.89)),
+                        ImageNode {
+                            color: Color::srgb(1.0, 1.0, 1.0),
+                            image: icons.brand.clone(),
+                            ..style::image_node_base()
+                        },
+                        Node { width: px(40), height: px(40), flex_shrink: 0.0,
+                            ..style::node_base() },
                     ));
-                    icon.spawn((
-                        Node { position_type: PositionType::Absolute, left: px(3), top: px(11),
-                            width: px(36), height: px(24), border: UiRect::all(px(2)),
-                            border_radius: BorderRadius::all(px(4)), ..style::node_base() },
-                        BackgroundColor(Color::srgb(0.095, 0.095, 0.095)),
-                        BorderColor::all(Color::srgb(0.89, 0.89, 0.89)),
-                    ));
-                    for (x, width) in [(10, 21), (10, 15)] {
-                        let y = if width == 21 { 19 } else { 25 };
-                        icon.spawn((
-                            Node { position_type: PositionType::Absolute, left: px(x), top: px(y),
-                                width: px(width), height: px(2), border_radius: BorderRadius::MAX, ..style::node_base() },
-                            BackgroundColor(Color::srgb(0.65, 0.65, 0.65)),
-                        ));
-                    }
                 });
                 header.spawn((
                     Text::new("Explorer"),

@@ -279,6 +279,7 @@ fn image_from(data: Vec<u8>, width: u32, height: u32) -> Image {
 
 #[derive(Resource)]
 pub struct Icons {
+    pub brand: Handle<Image>,
     pub folder: Handle<Image>,
     pub archive: Handle<Image>,
     pub home: Handle<Image>,
@@ -292,8 +293,23 @@ pub struct Icons {
     pub point: Handle<Image>,
 }
 
+fn brand_image() -> Image {
+    Image::new(
+        Extent3d {
+            width: 128,
+            height: 128,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        include_bytes!("explorer_icon.rgba").to_vec(),
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    )
+}
+
 pub fn bake_icons(mut images: ResMut<Assets<Image>>, mut commands: Commands) {
     commands.insert_resource(Icons {
+        brand: images.add(brand_image()),
         folder: images.add(image_from(raster_icon(0), ICON_SIZE, ICON_SIZE)),
         archive: images.add(image_from(raster_icon(1), ICON_SIZE, ICON_SIZE)),
         home: images.add(image_from(raster_icon(2), ICON_SIZE, ICON_SIZE)),
