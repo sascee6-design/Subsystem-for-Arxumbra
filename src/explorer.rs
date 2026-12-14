@@ -446,9 +446,18 @@ pub fn input(
     let scale = window.scale_factor();
     if let Ok((mut position, node, transform)) = scroll.single_mut() {
         let max_y = ((node.content_size.y - node.size.y) * node.inverse_scale_factor).max(0.0);
-        for touch in touches.iter() {
+        for touch in touches.iter_just_released() {
+            if touch.distance().length_squared() < 144.0 {
+                continue;
+            }
             if node.contains_point(*transform, touch.start_position() * scale) {
-                position.0.y = (position.0.y - touch.delta().y).clamp(0.0, max_y);
+                position.0.y = (position.0.y - touch.distance().y).clamp(0.0, max_y);
+                warn!(
+                    "SCROLLDBG applied dy={} y={} max={}",
+                    touch.distance().y,
+                    position.0.y,
+                    max_y
+                );
             }
         }
         for event in wheel.read() {
