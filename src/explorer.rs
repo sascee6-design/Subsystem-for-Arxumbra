@@ -445,7 +445,10 @@ pub fn input(
     let Ok(window) = windows.single() else { return };
     let scale = window.scale_factor();
     if let Ok((mut position, node, transform)) = scroll.single_mut() {
-        let max_y = ((node.content_size.y - node.size.y) * node.inverse_scale_factor).max(0.0);
+        let visible = (node.content_size.y - node.size.y) * node.inverse_scale_factor;
+        let rows = (explorer.entries.len() as f32) * 62.0 - 4.0;
+        let fallback = (rows - node.size.y * node.inverse_scale_factor).max(0.0);
+        let max_y = visible.max(fallback).max(0.0);
         for touch in touches.iter_just_released() {
             if touch.distance().length_squared() < 144.0 {
                 continue;
@@ -453,10 +456,14 @@ pub fn input(
             if node.contains_point(*transform, touch.start_position() * scale) {
                 position.0.y = (position.0.y - touch.distance().y).clamp(0.0, max_y);
                 warn!(
-                    "SCROLLDBG applied dy={} y={} max={}",
+                    "SCROLLDBG content={} size={} inv={} visible={} fallback={} dy={} y={}",
+                    node.content_size.y,
+                    node.size.y,
+                    node.inverse_scale_factor,
+                    visible,
+                    fallback,
                     touch.distance().y,
-                    position.0.y,
-                    max_y
+                    position.0.y
                 );
             }
         }
