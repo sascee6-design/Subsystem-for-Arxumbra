@@ -118,7 +118,10 @@ impl Explorer {
         match std::fs::read_dir(path) {
             Ok(directory) => {
                 let mut entries = Vec::with_capacity(directory.size_hint().0);
-                for item in directory.flatten() {
+                let mut raw: usize = 0;
+                for item in directory {
+                    let Ok(item) = item else { continue };
+                    raw += 1;
                     let Ok(kind) = item.file_type() else { continue };
                     let raw_name = item.file_name();
                     let name = raw_name.to_string_lossy().into_owned();
@@ -156,7 +159,7 @@ impl Explorer {
                 self.selected = None;
                 self.weigh_entries();
                 self.structure = self.structure.wrapping_add(1);
-                warn!("NAVDBG ok entries={}", self.entries.len());
+                warn!("NAVDBG ok path={:?} entries={} raw={}", path, self.entries.len(), raw);
             }
             Err(error) => {
                 self.message = format!("Cannot open {}: {}", path.display(), error);

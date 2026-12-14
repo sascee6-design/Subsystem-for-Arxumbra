@@ -164,8 +164,8 @@ jobs:
           /usr/local/lib/android/sdk/platform-tools/adb shell wm density 160
           /usr/local/lib/android/sdk/platform-tools/adb install -r delivery/x86_64/bevy-fullscreen.apk
           /usr/local/lib/android/sdk/platform-tools/adb shell appops set com.sascee6.bevyfullscreen MANAGE_EXTERNAL_STORAGE allow
-          /usr/local/lib/android/sdk/platform-tools/adb shell 'for i in $(seq 1 40); do printf x > /storage/emulated/0/Download/v3scroll$i.txt; done'
-          /usr/local/lib/android/sdk/platform-tools/adb shell '[ "$(ls /storage/emulated/0/Download | wc -l)" -ge 40 ]'
+          /usr/local/lib/android/sdk/platform-tools/adb shell 'mkdir -p /storage/emulated/0/aaa_scroll01; for i in $(seq 1 40); do mkdir -p /storage/emulated/0/aaa_scroll01/f$i; done'
+          /usr/local/lib/android/sdk/platform-tools/adb shell '[ "$(ls /storage/emulated/0/aaa_scroll01 | wc -l)" -ge 40 ]'
           sleep 10
           /usr/local/lib/android/sdk/platform-tools/adb shell am start -W -n com.sascee6.bevyfullscreen/android.app.NativeActivity
           for attempt in $(seq 1 60); do
@@ -186,14 +186,14 @@ jobs:
             sleep 2
           done
           /usr/local/lib/android/sdk/platform-tools/adb shell pidof com.sascee6.bevyfullscreen
-          /usr/local/lib/android/sdk/platform-tools/adb shell input tap 300 470
+          /usr/local/lib/android/sdk/platform-tools/adb shell input tap 300 160
           sleep 2
           for attempt in $(seq 1 15); do
             /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/explorer-selected.png || true
             if [ "$(wc -c < preview/explorer-selected.png)" -gt 12000 ] && ! cmp -s preview/explorer-main.png preview/explorer-selected.png; then break; fi
             sleep 2
           done
-          /usr/local/lib/android/sdk/platform-tools/adb shell input tap 300 470
+          /usr/local/lib/android/sdk/platform-tools/adb shell input tap 300 160
           sleep 2
           for attempt in $(seq 1 15); do
             /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/explorer-folder.png || true
