@@ -118,10 +118,7 @@ impl Explorer {
         match std::fs::read_dir(path) {
             Ok(directory) => {
                 let mut entries = Vec::with_capacity(directory.size_hint().0);
-                let mut raw: usize = 0;
-                for item in directory {
-                    let Ok(item) = item else { continue };
-                    raw += 1;
+                for item in directory.flatten() {
                     let Ok(kind) = item.file_type() else { continue };
                     let raw_name = item.file_name();
                     let name = raw_name.to_string_lossy().into_owned();
@@ -152,7 +149,6 @@ impl Explorer {
                         .then_with(|| a.sort_key.cmp(&b.sort_key))
                         .then_with(|| a.name.cmp(&b.name))
                 });
-                let path_debug = path.display().to_string();
                 self.path = path.to_path_buf();
                 self.entries = entries;
                 self.message.clear();
@@ -160,11 +156,9 @@ impl Explorer {
                 self.selected = None;
                 self.weigh_entries();
                 self.structure = self.structure.wrapping_add(1);
-                warn!("NAVDBG ok path={} entries={} raw={}", path_debug, self.entries.len(), raw);
             }
             Err(error) => {
                 self.message = format!("Cannot open {}: {}", path.display(), error);
-                warn!("NAVDBG err path={:?} err={}", path, error);
             }
         }
         self.revision = self.revision.wrapping_add(1);
@@ -461,16 +455,6 @@ pub fn input(
             }
             if node.contains_point(*transform, touch.start_position() * scale) {
                 position.0.y = (position.0.y - touch.distance().y).clamp(0.0, max_y);
-                warn!(
-                    "SCROLLDBG content={} size={} inv={} visible={} fallback={} dy={} y={}",
-                    node.content_size.y,
-                    node.size.y,
-                    node.inverse_scale_factor,
-                    visible,
-                    fallback,
-                    touch.distance().y,
-                    position.0.y
-                );
             }
         }
         for event in wheel.read() {
@@ -588,7 +572,6 @@ pub fn input(
         }
         Action::Select(index) => {
             let index = *index;
-            warn!("SELDBG idx={} selected={:?}", index, explorer.selected);
             if explorer.selected == Some(index) {
                 explorer.open(index);
             } else {
