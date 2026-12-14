@@ -189,7 +189,7 @@ jobs:
           /usr/local/lib/android/sdk/platform-tools/adb shell input tap 1834 56
           for attempt in $(seq 1 30); do
             /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/explorer-main.png || true
-            if [ "$(wc -c < preview/explorer-main.png)" -gt 12000 ] && ! cmp -s preview/landing.png preview/explorer-main.png; then break; fi
+            if [ "$(wc -c < preview/explorer-main.png)" -gt 12000 ] && ! cmp -s preview/landing.png preview/explorer-main.png && ! cmp -s preview/laboratory.png preview/explorer-main.png; then break; fi
             sleep 2
           done
           /usr/local/lib/android/sdk/platform-tools/adb shell pidof com.sascee6.bevyfullscreen
