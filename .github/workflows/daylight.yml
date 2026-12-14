@@ -173,7 +173,7 @@ jobs:
             sleep 2
           done
           for attempt in $(seq 1 45); do
-            /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/landing.png
+            /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/landing.png || true
             if [ "$(wc -c < preview/landing.png)" -gt 12000 ]; then break; fi
             sleep 2
           done
@@ -181,7 +181,7 @@ jobs:
           /usr/local/lib/android/sdk/platform-tools/adb shell pidof com.sascee6.bevyfullscreen
           /usr/local/lib/android/sdk/platform-tools/adb shell input tap 1800 155
           for attempt in $(seq 1 30); do
-            /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/explorer-main.png
+            /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/explorer-main.png || true
             if [ "$(wc -c < preview/explorer-main.png)" -gt 12000 ] && ! cmp -s preview/landing.png preview/explorer-main.png; then break; fi
             sleep 2
           done
@@ -189,21 +189,21 @@ jobs:
           /usr/local/lib/android/sdk/platform-tools/adb shell input tap 300 470
           sleep 2
           for attempt in $(seq 1 15); do
-            /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/explorer-selected.png
+            /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/explorer-selected.png || true
             if [ "$(wc -c < preview/explorer-selected.png)" -gt 12000 ] && ! cmp -s preview/explorer-main.png preview/explorer-selected.png; then break; fi
             sleep 2
           done
           /usr/local/lib/android/sdk/platform-tools/adb shell input tap 300 470
           sleep 2
           for attempt in $(seq 1 15); do
-            /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/explorer-folder.png
+            /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/explorer-folder.png || true
             if [ "$(wc -c < preview/explorer-folder.png)" -gt 12000 ] && ! cmp -s preview/explorer-selected.png preview/explorer-folder.png; then break; fi
             sleep 2
           done
           /usr/local/lib/android/sdk/platform-tools/adb shell input swipe 960 820 960 300 400
           sleep 1
           for attempt in $(seq 1 15); do
-            /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/explorer-scrolled.png
+            /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/explorer-scrolled.png || true
             if [ "$(wc -c < preview/explorer-scrolled.png)" -gt 12000 ] && ! cmp -s preview/explorer-folder.png preview/explorer-scrolled.png; then break; fi
             sleep 2
           done
@@ -211,7 +211,7 @@ jobs:
           /usr/local/lib/android/sdk/platform-tools/adb shell input tap 1834 56
           sleep 1
           for attempt in $(seq 1 30); do
-            /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/explorer-dropdown.png
+            /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/explorer-dropdown.png || true
             if [ "$(wc -c < preview/explorer-dropdown.png)" -gt 12000 ] && ! cmp -s preview/explorer-scrolled.png preview/explorer-dropdown.png; then break; fi
             sleep 2
           done
