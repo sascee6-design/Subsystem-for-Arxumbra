@@ -37,6 +37,7 @@ pub struct PillSlot;
 #[derive(Component)]
 pub enum Action {
     Launch,
+    Lab,
     Root,
     Go(usize),
     NewToggle,
@@ -61,7 +62,7 @@ pub enum Target<'a> {
 
 #[derive(Resource)]
 pub struct Explorer {
-    active: bool,
+    stage: u8,
     root: PathBuf,
     path: PathBuf,
     entries: Vec<Entry>,
@@ -73,6 +74,9 @@ pub struct Explorer {
     menu: bool,
     selected: Option<usize>,
     clipboard: Option<(PathBuf, bool)>,
+    scroll_target: f32,
+    drag: Option<(u64, f32, f32, f32)>,
+    drag_v: f32,
 }
 
 impl Explorer {
@@ -85,7 +89,7 @@ impl Explorer {
                 .unwrap_or_else(|| PathBuf::from("/"))
         };
         Self {
-            active: false,
+            stage: 0,
             path: root.clone(),
             root,
             entries: Vec::new(),
@@ -97,6 +101,9 @@ impl Explorer {
             menu: false,
             selected: None,
             clipboard: None,
+            scroll_target: 0.0,
+            drag: None,
+            drag_v: 0.0,
         }
     }
 
@@ -154,6 +161,9 @@ impl Explorer {
                 self.message.clear();
                 self.menu = false;
                 self.selected = None;
+                self.scroll_target = 0.0;
+                self.drag = None;
+                self.drag_v = 0.0;
                 self.weigh_entries();
                 self.structure = self.structure.wrapping_add(1);
             }
@@ -440,6 +450,7 @@ pub fn input(
     mut wheel: MessageReader<MouseWheel>,
     mut keyboard: MessageReader<KeyboardInput>,
     keys: Res<ButtonInput<KeyCode>>,
+    time: Res<Time>,
     mut explorer: ResMut<Explorer>,
 ) {
     let Ok(window) = windows.single() else { return };
@@ -449,13 +460,64 @@ pub fn input(
         let rows = (explorer.entries.len() as f32) * 62.0 - 4.0;
         let fallback = (rows - node.size.y * node.inverse_scale_factor).max(0.0);
         let max_y = visible.max(fallback).max(0.0);
+        let now = time.elapsed_secs();
+        for touch in touches.iter_just_pressed() {
+            if node.contains_point(*transform, touch.start_position() * scale) {
+                explorer.drag = Some((touch.id(), position.0.y, touch.position().y, now));
+                explorer.drag_v = 0.0;
+                explorer.scroll_target = position.0.y;
+            }
+        }
         for touch in touches.iter_just_released() {
             if touch.distance().length_squared() < 144.0 {
                 continue;
             }
-            if node.contains_point(*transform, touch.start_position() * scale) {
-                position.0.y = (position.0.y - touch.distance().y).clamp(0.0, max_y);
+            if !node.contains_point(*transform, touch.start_position() * scale) {
+                continue;
             }
+            let base = match explorer.drag {
+                Some((drag_id, _, _, _)) if drag_id != touch.id() => continue,
+                Some((_, scroll0, _, _)) => scroll0 - touch.distance().y,
+                None => position.0.y - touch.distance().y,
+            };
+            explorer.scroll_target = (base + explorer.drag_v * 0.3).clamp(0.0, max_y);
+            explorer.drag = None;
+            explorer.drag_v = 0.0;
+        }
+        if let Some((drag_id, base, _, _)) = explorer.drag {
+            let mut tracked = false;
+            for touch in touches.iter() {
+                if touch.id() != drag_id {
+                    continue;
+                }
+                tracked = true;
+                if let Some((_, _, previous, stamp)) = explorer.drag {
+                    let step = now - stamp;
+                    if step > 0.001 {
+                        let raw = -(touch.position().y - previous) / step;
+                        explorer.drag_v = explorer.drag_v * 0.6 + raw * 0.4;
+                    }
+                }
+                let want = (base - touch.distance().y).clamp(0.0, max_y);
+                explorer.drag = Some((drag_id, base, touch.position().y, now));
+                explorer.scroll_target = want;
+                if position.0.y != want {
+                    position.0.y = want;
+                }
+            }
+            if !tracked {
+                explorer.drag = None;
+                explorer.drag_v = 0.0;
+            }
+        }
+        let target = explorer.scroll_target.clamp(0.0, max_y);
+        explorer.scroll_target = target;
+        let current = position.0.y;
+        if (target - current).abs() > 0.4 {
+            let step = time.delta_secs().min(0.1);
+            position.0.y = current + (target - current) * (1.0 - (-20.0 * step).exp());
+        } else if current != target {
+            position.0.y = target;
         }
         for event in wheel.read() {
             let Some(cursor) = window.cursor_position() else {
@@ -469,11 +531,11 @@ pub fn input(
             } else {
                 1.0
             };
-            position.0.y = (position.0.y + event.y * factor).clamp(0.0, max_y);
+            explorer.scroll_target = (explorer.scroll_target + event.y * factor).clamp(0.0, max_y);
         }
     }
     for _ in keyboard.read() {}
-    if explorer.active {
+    if explorer.stage == 1 {
         let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
         if ctrl {
             if keys.just_pressed(KeyCode::KeyW) {
@@ -518,7 +580,7 @@ pub fn input(
         let rank = match action {
             Action::Create(_) | Action::Pill(_, _) | Action::NewToggle => 3,
             Action::Root | Action::Go(_) => 2,
-            Action::Select(_) | Action::Launch => 1,
+            Action::Select(_) | Action::Launch | Action::Lab => 1,
         };
         if rank >= chosen_rank {
             chosen = Some(action);
@@ -528,8 +590,19 @@ pub fn input(
     let Some(action) = chosen else { return };
     match action {
         Action::Launch => {
-            explorer.active = true;
+            explorer.stage = 1;
             explorer.navigate(Target::Root);
+        }
+        Action::Lab => {
+            explorer.stage = 2;
+            explorer.menu = false;
+            explorer.selected = None;
+            explorer.message.clear();
+            explorer.scroll_target = 0.0;
+            explorer.drag = None;
+            explorer.drag_v = 0.0;
+            explorer.structure = explorer.structure.wrapping_add(1);
+            explorer.revision = explorer.revision.wrapping_add(1);
         }
         Action::Root => explorer.navigate(Target::Root),
         Action::Go(level) => {
@@ -628,7 +701,7 @@ pub fn redraw(
             }
         }
     }
-    if !explorer.active || *seen == explorer.revision {
+    if explorer.stage == 0 || *seen == explorer.revision {
         return;
     }
     *seen = explorer.revision;
@@ -697,6 +770,192 @@ pub fn redraw(
             }
             *shown_message = explorer.message.clone();
         }
+        return;
+    }
+    if explorer.stage == 2 {
+        commands
+            .spawn((
+                ScreenRoot,
+                Node {
+                    width: percent(100),
+                    height: percent(100),
+                    padding: UiRect::all(px(12)),
+                    ..node_base()
+                },
+            ))
+            .with_children(|screen| {
+                screen
+                    .spawn((
+                        Node {
+                            width: percent(100),
+                            height: percent(100),
+                            flex_direction: FlexDirection::Column,
+                            align_items: AlignItems::Stretch,
+                            padding: UiRect::axes(px(28), px(24)),
+                            row_gap: px(18),
+                            border: UiRect::all(px(1)),
+                            border_radius: BorderRadius::all(px(22)),
+                            overflow: Overflow::clip(),
+                            ..node_base()
+                        },
+                        BackgroundColor(Color::srgb(0.031, 0.031, 0.031)),
+                        BorderColor::all(Color::srgb(0.102, 0.102, 0.102)),
+                    ))
+                    .with_children(|panel| {
+                        panel
+                            .spawn((
+                                Node {
+                                    width: percent(100),
+                                    min_height: px(40),
+                                    flex_direction: FlexDirection::Row,
+                                    align_items: AlignItems::Center,
+                                    justify_content: JustifyContent::SpaceBetween,
+                                    ..node_base()
+                                },
+                            ))
+                            .with_children(|header| {
+                                header
+                                    .spawn((
+                                        Node {
+                                            flex_direction: FlexDirection::Row,
+                                            align_items: AlignItems::Center,
+                                            column_gap: px(12),
+                                            ..node_base()
+                                        },
+                                    ))
+                                    .with_children(|brand| {
+                                        brand
+                                            .spawn((
+                                                Node {
+                                                    width: px(40),
+                                                    height: px(40),
+                                                    flex_shrink: 0.0,
+                                                    align_items: AlignItems::Center,
+                                                    justify_content: JustifyContent::Center,
+                                                    border: UiRect::all(px(1)),
+                                                    border_radius: BorderRadius::all(px(11)),
+                                                    ..node_base()
+                                                },
+                                                BackgroundColor(Color::srgb(0.051, 0.051, 0.051)),
+                                                BorderColor::all(Color::srgb(0.141, 0.141, 0.141)),
+                                            ))
+                                            .with_children(|badge| {
+                                                icon(
+                                                    badge,
+                                                    &icons.laboratory,
+                                                    40.0,
+                                                    Color::srgb(1.0, 1.0, 1.0),
+                                                );
+                                            });
+                                        brand.spawn((
+                                            Text::new("Laboratory"),
+                                            TextFont {
+                                                font_size: FontSize::Px(22.0),
+                                                weight: FontWeight(700),
+                                                ..text_font_base()
+                                            },
+                                            TextColor(Color::srgb(1.0, 1.0, 1.0)),
+                                        ));
+                                    });
+                                header
+                                    .spawn((
+                                        Action::Launch,
+                                        Node {
+                                            height: px(38),
+                                            flex_shrink: 0.0,
+                                            padding: UiRect::axes(px(18), px(0)),
+                                            border_radius: BorderRadius::all(px(19)),
+                                            flex_direction: FlexDirection::Row,
+                                            align_items: AlignItems::Center,
+                                            column_gap: px(8),
+                                            ..node_base()
+                                        },
+                                        BackgroundColor(Color::srgb(1.0, 1.0, 1.0)),
+                                    ))
+                                    .with_children(|button| {
+                                        icon(
+                                            button,
+                                            &icons.laboratory,
+                                            14.0,
+                                            Color::srgb(0.0, 0.0, 0.0),
+                                        );
+                                        button.spawn((
+                                            Text::new("Open files"),
+                                            TextFont {
+                                                font_size: FontSize::Px(13.5),
+                                                weight: FontWeight(700),
+                                                ..text_font_base()
+                                            },
+                                            TextColor(Color::srgb(0.0, 0.0, 0.0)),
+                                        ));
+                                    });
+                            });
+                        panel.spawn((
+                            Node {
+                                width: percent(100),
+                                height: px(1),
+                                ..node_base()
+                            },
+                            BackgroundColor(Color::srgb(0.19, 0.19, 0.19)),
+                        ));
+                        panel
+                            .spawn((
+                                Node {
+                                    width: percent(100),
+                                    flex_grow: 1.0,
+                                    flex_basis: px(0),
+                                    min_height: px(0),
+                                    flex_direction: FlexDirection::Column,
+                                    align_items: AlignItems::Center,
+                                    justify_content: JustifyContent::Center,
+                                    row_gap: px(18),
+                                    ..node_base()
+                                },
+                            ))
+                            .with_children(|hero| {
+                                hero
+                                    .spawn((
+                                        Node {
+                                            width: px(104),
+                                            height: px(104),
+                                            flex_shrink: 0.0,
+                                            align_items: AlignItems::Center,
+                                            justify_content: JustifyContent::Center,
+                                            border: UiRect::all(px(1)),
+                                            border_radius: BorderRadius::all(px(26)),
+                                            ..node_base()
+                                        },
+                                        BackgroundColor(Color::srgb(0.055, 0.055, 0.055)),
+                                        BorderColor::all(Color::srgb(0.149, 0.149, 0.149)),
+                                    ))
+                                    .with_children(|badge| {
+                                        icon(
+                                            badge,
+                                            &icons.laboratory,
+                                            64.0,
+                                            Color::srgb(1.0, 1.0, 1.0),
+                                        );
+                                    });
+                                hero.spawn((
+                                    Text::new("Laboratory"),
+                                    TextFont {
+                                        font_size: FontSize::Px(32.0),
+                                        weight: FontWeight(700),
+                                        ..text_font_base()
+                                    },
+                                    TextColor(Color::srgb(0.941, 0.941, 0.941)),
+                                ));
+                                hero.spawn((
+                                    Text::new("Experiments and tools"),
+                                    TextFont {
+                                        font_size: FontSize::Px(18.0),
+                                        ..text_font_base()
+                                    },
+                                    TextColor(Color::srgb(0.56, 0.56, 0.56)),
+                                ));
+                            });
+                    });
+            });
         return;
     }
     let relative: Vec<String> = explorer

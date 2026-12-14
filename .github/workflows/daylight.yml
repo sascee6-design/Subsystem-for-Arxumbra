@@ -179,7 +179,14 @@ jobs:
           done
           test "$(wc -c < preview/landing.png)" -gt 12000
           /usr/local/lib/android/sdk/platform-tools/adb shell pidof com.sascee6.bevyfullscreen
-          /usr/local/lib/android/sdk/platform-tools/adb shell input tap 1800 155
+          /usr/local/lib/android/sdk/platform-tools/adb shell input tap 1608 157
+          for attempt in $(seq 1 30); do
+            /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/laboratory.png || true
+            if [ "$(wc -c < preview/laboratory.png)" -gt 12000 ] && ! cmp -s preview/landing.png preview/laboratory.png; then break; fi
+            sleep 2
+          done
+          /usr/local/lib/android/sdk/platform-tools/adb shell pidof com.sascee6.bevyfullscreen
+          /usr/local/lib/android/sdk/platform-tools/adb shell input tap 1834 56
           for attempt in $(seq 1 30); do
             /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/explorer-main.png || true
             if [ "$(wc -c < preview/explorer-main.png)" -gt 12000 ] && ! cmp -s preview/landing.png preview/explorer-main.png; then break; fi
@@ -223,6 +230,9 @@ jobs:
           test -s preview/logcat.txt
           grep -i -E 'panicked|panic|fatal|bevy|wgpu|nativeactivity|androidruntime' preview/logcat.txt | tail -120 || true
           test "$(wc -c < preview/landing.png)" -gt 12000
+          test "$(wc -c < preview/laboratory.png)" -gt 12000
+          if cmp -s preview/landing.png preview/laboratory.png; then echo GATE_FAIL_lab_enter; exit 1; fi
+          if cmp -s preview/laboratory.png preview/explorer-main.png; then echo GATE_FAIL_lab_to_files; exit 1; fi
           test "$(wc -c < preview/explorer-main.png)" -gt 12000
           if cmp -s preview/landing.png preview/explorer-main.png; then echo GATE_FAIL_landing_equals_main; exit 1; fi
           test "$(wc -c < preview/explorer-dropdown.png)" -gt 12000

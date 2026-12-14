@@ -171,37 +171,67 @@ fn setup(mut commands: Commands, icons: Res<style::Icons>) {
                     TextFont { font_size: FontSize::Px(18.0), ..style::text_font_base() },
                     TextColor(Color::srgb(0.56, 0.56, 0.56)),
                 ));
-                row.spawn((
-                    explorer::Action::Launch,
-                    Node {
-                        min_width: px(156), height: px(56),
-                        align_items: AlignItems::Center, justify_content: JustifyContent::Center,
-                        column_gap: px(12), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(10)),
-                        ..style::node_base()
-                    },
-                    BackgroundColor(Color::srgb(0.20, 0.20, 0.20)),
-                    BorderColor::all(Color::srgb(0.34, 0.34, 0.34)),
-                )).with_children(|button| {
-                    button.spawn(Node { position_type: PositionType::Relative, width: px(22), height: px(29), ..style::node_base() })
-                        .with_children(|icon| {
-                            icon.spawn((
-                                Node { position_type: PositionType::Absolute, left: px(4), top: px(1), width: px(14), height: px(24), border_radius: BorderRadius::all(px(7)), ..style::node_base() },
-                                BackgroundColor(Color::srgb(0.88, 0.88, 0.88)),
-                            ));
-                            icon.spawn((
-                                Node { position_type: PositionType::Absolute, left: px(0), top: px(18), width: px(22), height: px(5), border_radius: BorderRadius::all(px(2)), ..style::node_base() },
-                                BackgroundColor(Color::srgb(0.88, 0.88, 0.88)),
-                            ));
-                            icon.spawn((
-                                Node { position_type: PositionType::Absolute, left: px(8), top: px(8), width: px(6), height: px(6), border_radius: BorderRadius::MAX, ..style::node_base() },
-                                BackgroundColor(Color::srgb(0.20, 0.20, 0.20)),
-                            ));
-                        });
-                    button.spawn((
-                        Text::new("Launch"),
-                        TextFont { font_size: FontSize::Px(22.0), ..style::text_font_base() },
-                        TextColor(Color::srgb(0.92, 0.92, 0.92)),
-                    ));
+                row.spawn(Node {
+                    flex_direction: FlexDirection::Row, align_items: AlignItems::Center,
+                    column_gap: px(16), ..style::node_base()
+                }).with_children(|cluster| {
+                    cluster.spawn((
+                        explorer::Action::Lab,
+                        Node {
+                            min_width: px(200), height: px(56),
+                            align_items: AlignItems::Center, justify_content: JustifyContent::Center,
+                            column_gap: px(12), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(10)),
+                            ..style::node_base()
+                        },
+                        BackgroundColor(Color::srgb(0.20, 0.20, 0.20)),
+                        BorderColor::all(Color::srgb(0.34, 0.34, 0.34)),
+                    )).with_children(|button| {
+                        button.spawn((
+                            ImageNode {
+                                color: Color::srgb(1.0, 1.0, 1.0),
+                                image: icons.laboratory.clone(),
+                                ..style::image_node_base()
+                            },
+                            Node { width: px(26), height: px(26), flex_shrink: 0.0, ..style::node_base() },
+                        ));
+                        button.spawn((
+                            Text::new("Laboratory"),
+                            TextFont { font_size: FontSize::Px(22.0), ..style::text_font_base() },
+                            TextColor(Color::srgb(0.92, 0.92, 0.92)),
+                        ));
+                    });
+                    cluster.spawn((
+                        explorer::Action::Launch,
+                        Node {
+                            min_width: px(156), height: px(56),
+                            align_items: AlignItems::Center, justify_content: JustifyContent::Center,
+                            column_gap: px(12), border: UiRect::all(px(1)), border_radius: BorderRadius::all(px(10)),
+                            ..style::node_base()
+                        },
+                        BackgroundColor(Color::srgb(0.20, 0.20, 0.20)),
+                        BorderColor::all(Color::srgb(0.34, 0.34, 0.34)),
+                    )).with_children(|button| {
+                        button.spawn(Node { position_type: PositionType::Relative, width: px(22), height: px(29), ..style::node_base() })
+                            .with_children(|glyph| {
+                                glyph.spawn((
+                                    Node { position_type: PositionType::Absolute, left: px(4), top: px(1), width: px(14), height: px(24), border_radius: BorderRadius::all(px(7)), ..style::node_base() },
+                                    BackgroundColor(Color::srgb(0.88, 0.88, 0.88)),
+                                ));
+                                glyph.spawn((
+                                    Node { position_type: PositionType::Absolute, left: px(0), top: px(18), width: px(22), height: px(5), border_radius: BorderRadius::all(px(2)), ..style::node_base() },
+                                    BackgroundColor(Color::srgb(0.88, 0.88, 0.88)),
+                                ));
+                                glyph.spawn((
+                                    Node { position_type: PositionType::Absolute, left: px(8), top: px(8), width: px(6), height: px(6), border_radius: BorderRadius::MAX, ..style::node_base() },
+                                    BackgroundColor(Color::srgb(0.20, 0.20, 0.20)),
+                                ));
+                            });
+                        button.spawn((
+                            Text::new("Launch"),
+                            TextFont { font_size: FontSize::Px(22.0), ..style::text_font_base() },
+                            TextColor(Color::srgb(0.92, 0.92, 0.92)),
+                        ));
+                    });
                 });
             });
         });

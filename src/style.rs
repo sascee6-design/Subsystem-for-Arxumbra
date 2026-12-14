@@ -291,6 +291,7 @@ pub struct Icons {
     pub sort: Handle<Image>,
     pub cube: Handle<Image>,
     pub point: Handle<Image>,
+    pub laboratory: Handle<Image>,
 }
 
 fn art_image(data: &[u8]) -> Image {
@@ -321,5 +322,6 @@ pub fn bake_icons(mut images: ResMut<Assets<Image>>, mut commands: Commands) {
         sort: images.add(image_from(raster_icon(8), ICON_SIZE, ICON_SIZE)),
         cube: images.add(image_from(raster_icon(9), ICON_SIZE, ICON_SIZE)),
         point: images.add(image_from(raster_point(), 48, 72)),
+        laboratory: images.add(art_image(include_bytes!("icon_laboratory.rgba"))),
     });
 }
