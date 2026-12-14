@@ -152,6 +152,7 @@ impl Explorer {
                         .then_with(|| a.sort_key.cmp(&b.sort_key))
                         .then_with(|| a.name.cmp(&b.name))
                 });
+                let path_debug = path.display().to_string();
                 self.path = path.to_path_buf();
                 self.entries = entries;
                 self.message.clear();
@@ -159,7 +160,7 @@ impl Explorer {
                 self.selected = None;
                 self.weigh_entries();
                 self.structure = self.structure.wrapping_add(1);
-                warn!("NAVDBG ok path={:?} entries={} raw={}", path, self.entries.len(), raw);
+                warn!("NAVDBG ok path={} entries={} raw={}", path_debug, self.entries.len(), raw);
             }
             Err(error) => {
                 self.message = format!("Cannot open {}: {}", path.display(), error);
