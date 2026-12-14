@@ -34,7 +34,7 @@ pub struct MessageLine;
 #[derive(Component)]
 pub struct PillSlot;
 
-#[derive(Component, Debug)]
+#[derive(Component)]
 pub enum Action {
     Launch,
     Lab,
@@ -463,20 +463,12 @@ pub fn input(
         let now = time.elapsed_secs();
         for touch in touches.iter_just_pressed() {
             if node.contains_point(*transform, touch.start_position() * scale) {
-                warn!("DBG press id={} pos0={:.0}", touch.id(), position.0.y);
                 explorer.drag = Some((touch.id(), position.0.y, touch.position().y, now));
                 explorer.drag_v = 0.0;
                 explorer.scroll_target = position.0.y;
             }
         }
         for touch in touches.iter_just_released() {
-            warn!(
-                "DBG rel id={} dy={:.0} drag={} in={}",
-                touch.id(),
-                touch.distance().y,
-                explorer.drag.map_or(u64::MAX, |value| value.0),
-                node.contains_point(*transform, touch.start_position() * scale)
-            );
             if touch.distance().length_squared() < 144.0 {
                 continue;
             }
@@ -518,16 +510,9 @@ pub fn input(
                 explorer.drag_v = 0.0;
             }
         }
-        let raw_target = explorer.scroll_target;
-        let target = raw_target.clamp(0.0, max_y);
-        if target != raw_target {
-            warn!("DBG clamp raw={:.0} tgt={:.0} max={:.0} pos={:.0}", raw_target, target, max_y, position.0.y);
-        }
+        let target = explorer.scroll_target.clamp(0.0, max_y);
         explorer.scroll_target = target;
         let current = position.0.y;
-        if (target - current).abs() > 40.0 {
-            warn!("DBG gap pos={:.0} tgt={:.0} max={:.0}", current, target, max_y);
-        }
         if (target - current).abs() > 0.4 {
             let step = time.delta_secs().min(0.1);
             position.0.y = current + (target - current) * (1.0 - (-20.0 * step).exp());
@@ -603,7 +588,6 @@ pub fn input(
         }
     }
     let Some(action) = chosen else { return };
-    warn!("DBG act {:?}", action);
     match action {
         Action::Launch => {
             explorer.stage = 1;

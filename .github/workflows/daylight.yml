@@ -208,7 +208,7 @@ jobs:
             sleep 2
           done
           /usr/local/lib/android/sdk/platform-tools/adb shell input swipe 960 820 960 300 400
-          sleep 1
+          sleep 3
           for attempt in $(seq 1 15); do
             /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/explorer-scrolled.png || true
             if [ "$(wc -c < preview/explorer-scrolled.png)" -gt 12000 ] && ! cmp -s preview/explorer-folder.png preview/explorer-scrolled.png; then break; fi
