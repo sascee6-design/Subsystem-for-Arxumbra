@@ -26,13 +26,13 @@ pub struct List;
 pub struct Weight(pub usize);
 
 #[derive(Component)]
-struct Menu;
+pub struct Menu;
 
 #[derive(Component)]
-struct MessageLine;
+pub struct MessageLine;
 
 #[derive(Component)]
-struct PillSlot;
+pub struct PillSlot;
 
 #[derive(Component)]
 pub enum Action {
