@@ -216,7 +216,11 @@ jobs:
             sleep 2
           done
           /usr/local/lib/android/sdk/platform-tools/adb shell pidof com.sascee6.bevyfullscreen
-          /usr/local/lib/android/sdk/platform-tools/adb logcat -d > preview/logcat.txt
+          for log_attempt in 1 2 3 4 5; do
+            if /usr/local/lib/android/sdk/platform-tools/adb logcat -d > preview/logcat.txt 2>/dev/null && [ -s preview/logcat.txt ]; then break; fi
+            sleep 3
+          done
+          test -s preview/logcat.txt
           grep -i -E 'panicked|panic|fatal|bevy|wgpu|nativeactivity|androidruntime' preview/logcat.txt | tail -120 || true
           test "$(wc -c < preview/landing.png)" -gt 12000
           test "$(wc -c < preview/explorer-main.png)" -gt 12000
