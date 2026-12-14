@@ -1,4 +1,4 @@
-use crate::style::{image_node_base, node_base, text_font_base, Icons, BLACK, CRUMB_BG, CRUMB_HOME, TEXT_SOFT, WHITE};
+use crate::style::{image_node_base, node_base, text_font_base, Icons, BLACK, CRUMB_BG, CRUMB_HOME, ROW_SELECTED, TEXT_DIM, TEXT_SOFT, WHITE};
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy::prelude::*;
@@ -24,6 +24,15 @@ pub struct List;
 
 #[derive(Component)]
 pub struct Weight(pub usize);
+
+#[derive(Component)]
+struct Menu;
+
+#[derive(Component)]
+struct MessageLine;
+
+#[derive(Component)]
+struct PillSlot;
 
 #[derive(Component)]
 pub enum Action {
@@ -58,6 +67,7 @@ pub struct Explorer {
     entries: Vec<Entry>,
     message: String,
     revision: u64,
+    structure: u64,
     sizes: HashMap<usize, u64>,
     weigher: Arc<Mutex<Vec<(usize, u64)>>>,
     menu: bool,
@@ -81,6 +91,7 @@ impl Explorer {
             entries: Vec::new(),
             message: String::new(),
             revision: 0,
+            structure: 0,
             sizes: HashMap::new(),
             weigher: Arc::new(Mutex::new(Vec::new())),
             menu: false,
@@ -144,6 +155,7 @@ impl Explorer {
                 self.menu = false;
                 self.selected = None;
                 self.weigh_entries();
+                self.structure = self.structure.wrapping_add(1);
             }
             Err(error) => {
                 self.message = format!("Cannot open {}: {}", path.display(), error);
@@ -440,6 +452,12 @@ pub fn input(
             }
         }
         for event in wheel.read() {
+            let Some(cursor) = window.cursor_position() else {
+                continue;
+            };
+            if !node.contains_point(*transform, cursor * scale) {
+                continue;
+            }
             let factor = if event.unit == MouseScrollUnit::Line {
                 36.0
             } else {
@@ -568,8 +586,16 @@ pub fn redraw(
     mut explorer: ResMut<Explorer>,
     icons: Res<Icons>,
     roots: Query<Entity, With<ScreenRoot>>,
-    mut cells: Query<(&Weight, &mut Text)>,
+    mut cells: Query<(&Weight, &mut Text), Without<MessageLine>>,
+    mut row_colors: Query<(&Action, &mut BackgroundColor)>,
+    mut pill_slots: Query<(&Action, &mut Node), (With<PillSlot>, Without<Menu>, Without<MessageLine>)>,
+    mut menu_slots: Query<&mut Node, (With<Menu>, Without<MessageLine>)>,
+    mut message_slots: Query<(&mut Text, &mut Node), With<MessageLine>>,
     mut seen: Local<u64>,
+    mut shown_structure: Local<u64>,
+    mut shown_selected: Local<Option<usize>>,
+    mut shown_menu: Local<bool>,
+    mut shown_message: Local<String>,
 ) {
     let fresh: Vec<(usize, u64)> = explorer
         .weigher
@@ -587,8 +613,9 @@ pub fn redraw(
                 changed.push(index);
             }
         }
+        changed.sort_unstable();
         for (cell, mut text) in &mut cells {
-            if changed.contains(&cell.0) {
+            if changed.binary_search(&cell.0).is_ok() {
                 if let Some(&bytes) = explorer.sizes.get(&cell.0) {
                     *text = Text::new(format_size(bytes).as_str());
                 }
@@ -599,8 +626,72 @@ pub fn redraw(
         return;
     }
     *seen = explorer.revision;
-    for entity in &roots {
-        commands.entity(entity).despawn();
+    if *shown_structure != explorer.structure {
+        *shown_structure = explorer.structure;
+        *shown_selected = explorer.selected;
+        *shown_menu = explorer.menu;
+        *shown_message = explorer.message.clone();
+        for entity in &roots {
+            commands.entity(entity).despawn();
+        }
+    } else {
+        if *shown_selected != explorer.selected {
+            for (action, mut color) in &mut row_colors {
+                if let Action::Select(index) = action {
+                    let want = if explorer.selected == Some(*index) {
+                        ROW_SELECTED
+                    } else {
+                        Color::srgba(0.0, 0.0, 0.0, 0.0)
+                    };
+                    if color.0 != want {
+                        color.0 = want;
+                    }
+                }
+            }
+            for (action, mut node) in &mut pill_slots {
+                if let Action::Pill(_, index) = action {
+                    let want = if explorer.selected == Some(*index) {
+                        Display::Flex
+                    } else {
+                        Display::None
+                    };
+                    if node.display != want {
+                        node.display = want;
+                    }
+                }
+            }
+            *shown_selected = explorer.selected;
+        }
+        if *shown_menu != explorer.menu {
+            for mut node in &mut menu_slots {
+                let want = if explorer.menu {
+                    Display::Flex
+                } else {
+                    Display::None
+                };
+                if node.display != want {
+                    node.display = want;
+                }
+            }
+            *shown_menu = explorer.menu;
+        }
+        if *shown_message != explorer.message {
+            for (mut text, mut node) in &mut message_slots {
+                if text.0 != explorer.message {
+                    *text = Text::new(&explorer.message);
+                }
+                let want = if explorer.message.is_empty() {
+                    Display::None
+                } else {
+                    Display::Flex
+                };
+                if node.display != want {
+                    node.display = want;
+                }
+            }
+            *shown_message = explorer.message.clone();
+        }
+        return;
     }
     let relative: Vec<String> = explorer
         .path
@@ -698,28 +789,28 @@ pub fn redraw(
                                 .spawn((
                                     Node {
                                         margin: UiRect::left(px(22)),
-                                        height: px(36),
+                                        height: px(40),
+                                        padding: UiRect::axes(px(6), px(4)),
                                         flex_direction: FlexDirection::Row,
                                         align_items: AlignItems::Center,
+                                        border: UiRect::all(px(1)),
+                                        border_radius: BorderRadius::all(px(12)),
                                         ..node_base()
                                     },
+                                    BackgroundColor(Color::srgb(0.063, 0.063, 0.078)),
+                                    BorderColor::all(Color::srgb(0.118, 0.118, 0.133)),
                                 ))
                                 .with_children(|crumbs| {
                                     crumbs
                                         .spawn((
                                             Action::Root,
                                             Node {
-                                                height: px(36),
+                                                height: px(32),
                                                 flex_shrink: 0.0,
                                                 flex_direction: FlexDirection::Row,
                                                 align_items: AlignItems::Center,
                                                 padding: UiRect::axes(px(12), px(0)),
-                                                border_radius: BorderRadius {
-                                                    top_left: px(8).into(),
-                                                    bottom_left: px(8).into(),
-                                                    top_right: px(0).into(),
-                                                    bottom_right: px(0).into(),
-                                                },
+                                                border_radius: BorderRadius::all(px(8)),
                                                 ..node_base()
                                             },
                                             BackgroundColor(CRUMB_BG),
@@ -732,7 +823,7 @@ pub fn redraw(
                                                     right: px(-24),
                                                     top: px(0),
                                                     width: px(24),
-                                                    height: px(36),
+                                                    height: px(32),
                                                     flex_shrink: 0.0,
                                                     ..node_base()
                                                 },
@@ -744,16 +835,71 @@ pub fn redraw(
                                             ));
                                         });
                                     let total = relative.len();
-                                    for (index, part) in relative.iter().enumerate() {
+                                    let compact = total > 4;
+                                    let mut shown: Vec<usize> = Vec::with_capacity(total);
+                                    if compact {
+                                        shown.push(0);
+                                        shown.push(total - 2);
+                                        shown.push(total - 1);
+                                    } else {
+                                        for index in 0..total {
+                                            shown.push(index);
+                                        }
+                                    }
+                                    for (position, &index) in shown.iter().enumerate() {
+                                        if compact && position == 1 {
+                                            crumbs.spawn((
+                                                Node {
+                                                    height: px(32),
+                                                    flex_shrink: 0.0,
+                                                    margin: UiRect::left(px(24)),
+                                                    flex_direction: FlexDirection::Row,
+                                                    align_items: AlignItems::Center,
+                                                    padding: UiRect::axes(px(10), px(0)),
+                                                    border_radius: BorderRadius::all(px(8)),
+                                                    ..node_base()
+                                                },
+                                                BackgroundColor(CRUMB_BG),
+                                            ))
+                                            .with_children(|segment| {
+                                                segment.spawn((
+                                                    Text::new("\u{2026}"),
+                                                    TextFont {
+                                                        font_size: FontSize::Px(13.5),
+                                                        weight: FontWeight(600),
+                                                        ..text_font_base()
+                                                    },
+                                                    TextColor(TEXT_DIM),
+                                                ));
+                                                segment.spawn((
+                                                    Node {
+                                                        position_type: PositionType::Absolute,
+                                                        right: px(-24),
+                                                        top: px(0),
+                                                        width: px(24),
+                                                        height: px(32),
+                                                        flex_shrink: 0.0,
+                                                        ..node_base()
+                                                    },
+                                                    ImageNode {
+                                                        color: CRUMB_BG,
+                                                        image: icons.point.clone(),
+                                                        ..image_node_base()
+                                                    },
+                                                ));
+                                            });
+                                        }
+                                        let part = &relative[index];
                                         let active = index + 1 == total;
                                         let mut segment = crumbs.spawn((
                                             Node {
-                                                height: px(36),
+                                                height: px(32),
                                                 flex_shrink: 0.0,
                                                 margin: UiRect::left(px(24)),
                                                 flex_direction: FlexDirection::Row,
                                                 align_items: AlignItems::Center,
                                                 padding: UiRect::axes(px(16), px(0)),
+                                                border_radius: BorderRadius::all(px(8)),
                                                 ..node_base()
                                             },
                                             BackgroundColor(if active { WHITE } else { CRUMB_BG }),
@@ -782,7 +928,7 @@ pub fn redraw(
                                                         right: px(-24),
                                                         top: px(0),
                                                         width: px(24),
-                                                        height: px(36),
+                                                        height: px(32),
                                                         flex_shrink: 0.0,
                                                         ..node_base()
                                                     },
@@ -799,12 +945,13 @@ pub fn redraw(
                                         crumbs
                                             .spawn((
                                                 Node {
-                                                    height: px(36),
+                                                    height: px(32),
                                                     flex_shrink: 0.0,
                                                     margin: UiRect::left(px(24)),
                                                     flex_direction: FlexDirection::Row,
                                                     align_items: AlignItems::Center,
                                                     padding: UiRect::axes(px(16), px(0)),
+                                                    border_radius: BorderRadius::all(px(8)),
                                                     ..node_base()
                                                 },
                                                 BackgroundColor(WHITE),
@@ -941,6 +1088,7 @@ pub fn redraw(
                                         flex_direction: FlexDirection::Column,
                                         row_gap: px(4),
                                         overflow: Overflow::scroll_y(),
+                                        scrollbar_width: 6.0,
                                         ..node_base()
                                     },
                                 ))
@@ -965,12 +1113,12 @@ pub fn redraw(
                                                 border_radius: BorderRadius::all(px(12)),
                                                 ..node_base()
                                             },
+                                            BackgroundColor(if selected {
+                                                ROW_SELECTED
+                                            } else {
+                                                Color::srgba(0.0, 0.0, 0.0, 0.0)
+                                            }),
                                         ));
-                                        if selected {
-                                            row.insert(BackgroundColor(Color::srgb(
-                                                0.102, 0.102, 0.102,
-                                            )));
-                                        }
                                         row.with_children(|row| {
                                             cell(row, px(16), |left| {
                                                 icon_box(left, handle, 40.0);
@@ -994,50 +1142,60 @@ pub fn redraw(
                                                 },
                                             ))
                                             .with_children(|right| {
-                                                if selected {
-                                                    pill(right, "Open", 0, index);
-                                                    pill(right, "Rename", 1, index);
-                                                    pill(right, "Copy", 2, index);
-                                                    pill(right, "Cut", 3, index);
-                                                    pill(right, "Paste", 4, index);
-                                                    pill(right, "Delete", 5, index);
-                                                }
+                                                pill(right, "Open", 0, index, selected);
+                                                pill(right, "Rename", 1, index, selected);
+                                                pill(right, "Copy", 2, index, selected);
+                                                pill(right, "Cut", 3, index, selected);
+                                                pill(right, "Paste", 4, index, selected);
+                                                pill(right, "Delete", 5, index, selected);
                                                 size_cell(right, size, index);
                                             });
                                         });
                                     }
                                 });
                         });
-                    if !explorer.message.is_empty() {
-                        panel.spawn((
-                            Text::new(&explorer.message),
-                            TextFont {
-                                font_size: FontSize::Px(12.0),
-                                ..text_font_base()
+                    panel.spawn((
+                        MessageLine,
+                        Text::new(&explorer.message),
+                        TextFont {
+                            font_size: FontSize::Px(12.0),
+                            ..text_font_base()
+                        },
+                        TextColor(Color::srgb(0.702, 0.702, 0.702)),
+                        Node {
+                            display: if explorer.message.is_empty() {
+                                Display::None
+                            } else {
+                                Display::Flex
                             },
-                            TextColor(Color::srgb(0.702, 0.702, 0.702)),
-                        ));
-                    }
-                    if explorer.menu {
-                        panel
-                            .spawn((
-                                Node {
-                                    position_type: PositionType::Absolute,
-                                    top: px(46),
-                                    right: px(0),
-                                    width: px(220),
-                                    flex_shrink: 0.0,
-                                    padding: UiRect::all(px(8)),
-                                    border_radius: BorderRadius::all(px(16)),
-                                    flex_direction: FlexDirection::Column,
-                                    row_gap: px(2),
-                                    border: UiRect::all(px(1)),
-                                    ..node_base()
+                            ..node_base()
+                        },
+                    ));
+                    panel
+                        .spawn((
+                            Menu,
+                            Node {
+                                display: if explorer.menu {
+                                    Display::Flex
+                                } else {
+                                    Display::None
                                 },
-                                BackgroundColor(Color::srgb(0.055, 0.055, 0.055)),
-                                BorderColor::all(Color::srgb(0.149, 0.149, 0.149)),
-                                ZIndex(40),
-                            ))
+                                position_type: PositionType::Absolute,
+                                top: px(46),
+                                right: px(0),
+                                width: px(220),
+                                flex_shrink: 0.0,
+                                padding: UiRect::all(px(8)),
+                                border_radius: BorderRadius::all(px(16)),
+                                flex_direction: FlexDirection::Column,
+                                row_gap: px(2),
+                                border: UiRect::all(px(1)),
+                                ..node_base()
+                            },
+                            BackgroundColor(Color::srgb(0.055, 0.055, 0.055)),
+                            BorderColor::all(Color::srgb(0.149, 0.149, 0.149)),
+                            ZIndex(40),
+                        ))
                             .with_children(|menu| {
                                 menu_item(menu, 0, "Archive", &icons.archive);
                                 menu_item(menu, 1, "Folder", &icons.folder);
@@ -1054,7 +1212,6 @@ pub fn redraw(
                                 menu_item(menu, 4, "Image", &icons.image);
                                 menu_item(menu, 5, "Music", &icons.music);
                             });
-                    }
                 });
         });
 }
@@ -1116,11 +1273,13 @@ fn icon_box(parent: &mut ChildSpawnerCommands, handle: &Handle<Image>, dimension
         });
 }
 
-fn pill(parent: &mut ChildSpawnerCommands, label: &str, kind: u8, index: usize) {
+fn pill(parent: &mut ChildSpawnerCommands, label: &str, kind: u8, index: usize, selected: bool) {
     parent
         .spawn((
             Action::Pill(kind, index),
+            PillSlot,
             Node {
+                display: if selected { Display::Flex } else { Display::None },
                 height: px(26),
                 flex_shrink: 0.0,
                 padding: UiRect::axes(px(10), px(0)),

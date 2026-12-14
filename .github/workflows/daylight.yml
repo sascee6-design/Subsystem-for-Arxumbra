@@ -160,6 +160,8 @@ jobs:
           /usr/local/lib/android/sdk/platform-tools/adb shell wm size 1920x1080
           /usr/local/lib/android/sdk/platform-tools/adb shell wm density 160
           /usr/local/lib/android/sdk/platform-tools/adb install -r delivery/x86_64/bevy-fullscreen.apk
+          /usr/local/lib/android/sdk/platform-tools/adb shell 'for i in $(seq 1 40); do printf x > /storage/emulated/0/Download/v3scroll$i.txt; done'
+          /usr/local/lib/android/sdk/platform-tools/adb shell '[ "$(ls /storage/emulated/0/Download | wc -l)" -ge 40 ]'
           sleep 10
           /usr/local/lib/android/sdk/platform-tools/adb shell am start -W -n com.sascee6.bevyfullscreen/android.app.NativeActivity
           for attempt in $(seq 1 60); do
@@ -180,6 +182,21 @@ jobs:
             sleep 2
           done
           /usr/local/lib/android/sdk/platform-tools/adb shell pidof com.sascee6.bevyfullscreen
+          /usr/local/lib/android/sdk/platform-tools/adb shell input tap 300 470
+          sleep 2
+          /usr/local/lib/android/sdk/platform-tools/adb shell input tap 300 470
+          for attempt in $(seq 1 15); do
+            /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/explorer-folder.png
+            if [ "$(wc -c < preview/explorer-folder.png)" -gt 12000 ] && ! cmp -s preview/explorer-main.png preview/explorer-folder.png; then break; fi
+            sleep 2
+          done
+          /usr/local/lib/android/sdk/platform-tools/adb shell input swipe 960 820 960 300 400
+          for attempt in $(seq 1 15); do
+            /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/explorer-scrolled.png
+            if [ "$(wc -c < preview/explorer-scrolled.png)" -gt 12000 ] && ! cmp -s preview/explorer-folder.png preview/explorer-scrolled.png; then break; fi
+            sleep 2
+          done
+          /usr/local/lib/android/sdk/platform-tools/adb shell pidof com.sascee6.bevyfullscreen
           /usr/local/lib/android/sdk/platform-tools/adb shell input tap 1834 56
           for attempt in $(seq 1 30); do
             /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/explorer-dropdown.png
@@ -194,6 +211,10 @@ jobs:
           if cmp -s preview/landing.png preview/explorer-main.png; then exit 1; fi
           test "$(wc -c < preview/explorer-dropdown.png)" -gt 12000
           if cmp -s preview/explorer-main.png preview/explorer-dropdown.png; then exit 1; fi
+          test "$(wc -c < preview/explorer-folder.png)" -gt 12000
+          if cmp -s preview/explorer-main.png preview/explorer-folder.png; then exit 1; fi
+          test "$(wc -c < preview/explorer-scrolled.png)" -gt 12000
+          if cmp -s preview/explorer-folder.png preview/explorer-scrolled.png; then exit 1; fi
           if grep -q 'ANR in com.sascee6.bevyfullscreen' preview/logcat.txt; then exit 1; fi
           wc -c delivery/arm64/bevy-fullscreen.apk delivery/x86_64/bevy-fullscreen.apk > preview/sizes.txt
       - name: Pixel checks
