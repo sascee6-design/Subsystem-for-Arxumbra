@@ -184,11 +184,16 @@ jobs:
           /usr/local/lib/android/sdk/platform-tools/adb shell pidof com.sascee6.bevyfullscreen
           /usr/local/lib/android/sdk/platform-tools/adb shell input tap 300 470
           sleep 2
+          for attempt in $(seq 1 15); do
+            /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/explorer-selected.png
+            if [ "$(wc -c < preview/explorer-selected.png)" -gt 12000 ] && ! cmp -s preview/explorer-main.png preview/explorer-selected.png; then break; fi
+            sleep 2
+          done
           /usr/local/lib/android/sdk/platform-tools/adb shell input tap 300 470
           sleep 2
           for attempt in $(seq 1 15); do
             /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/explorer-folder.png
-            if [ "$(wc -c < preview/explorer-folder.png)" -gt 12000 ] && ! cmp -s preview/explorer-main.png preview/explorer-folder.png; then break; fi
+            if [ "$(wc -c < preview/explorer-folder.png)" -gt 12000 ] && ! cmp -s preview/explorer-selected.png preview/explorer-folder.png; then break; fi
             sleep 2
           done
           /usr/local/lib/android/sdk/platform-tools/adb shell input swipe 960 820 960 300 400
@@ -214,8 +219,10 @@ jobs:
           if cmp -s preview/landing.png preview/explorer-main.png; then echo GATE_FAIL_landing_equals_main; exit 1; fi
           test "$(wc -c < preview/explorer-dropdown.png)" -gt 12000
           if cmp -s preview/explorer-main.png preview/explorer-dropdown.png; then echo GATE_FAIL_dropdown_equals_main; exit 1; fi
+          test "$(wc -c < preview/explorer-selected.png)" -gt 12000
+          if cmp -s preview/explorer-main.png preview/explorer-selected.png; then echo GATE_FAIL_select; exit 1; fi
           test "$(wc -c < preview/explorer-folder.png)" -gt 12000
-          if cmp -s preview/explorer-main.png preview/explorer-folder.png; then echo GATE_FAIL_folder_nav; exit 1; fi
+          if cmp -s preview/explorer-selected.png preview/explorer-folder.png; then echo GATE_FAIL_folder_nav; exit 1; fi
           test "$(wc -c < preview/explorer-scrolled.png)" -gt 12000
           if cmp -s preview/explorer-folder.png preview/explorer-scrolled.png; then echo GATE_FAIL_scroll; exit 1; fi
           if grep -q 'ANR in com.sascee6.bevyfullscreen' preview/logcat.txt; then echo GATE_FAIL_anr; exit 1; fi

@@ -156,9 +156,11 @@ impl Explorer {
                 self.selected = None;
                 self.weigh_entries();
                 self.structure = self.structure.wrapping_add(1);
+                warn!("NAVDBG ok entries={}", self.entries.len());
             }
             Err(error) => {
                 self.message = format!("Cannot open {}: {}", path.display(), error);
+                warn!("NAVDBG err path={:?} err={}", path, error);
             }
         }
         self.revision = self.revision.wrapping_add(1);
@@ -582,6 +584,7 @@ pub fn input(
         }
         Action::Select(index) => {
             let index = *index;
+            warn!("SELDBG idx={} selected={:?}", index, explorer.selected);
             if explorer.selected == Some(index) {
                 explorer.open(index);
             } else {
