@@ -55,6 +55,9 @@ jobs:
           package = "com.sascee6.bevyfullscreen"
           apk_name = "bevy-fullscreen"
 
+          [[package.metadata.android.uses_permission]]
+          name = "android.permission.MANAGE_EXTERNAL_STORAGE"
+
           [package.metadata.android.sdk]
           min_sdk_version = 24
           target_sdk_version = 37
@@ -160,6 +163,7 @@ jobs:
           /usr/local/lib/android/sdk/platform-tools/adb shell wm size 1920x1080
           /usr/local/lib/android/sdk/platform-tools/adb shell wm density 160
           /usr/local/lib/android/sdk/platform-tools/adb install -r delivery/x86_64/bevy-fullscreen.apk
+          /usr/local/lib/android/sdk/platform-tools/adb shell appops set com.sascee6.bevyfullscreen MANAGE_EXTERNAL_STORAGE allow
           /usr/local/lib/android/sdk/platform-tools/adb shell 'for i in $(seq 1 40); do printf x > /storage/emulated/0/Download/v3scroll$i.txt; done'
           /usr/local/lib/android/sdk/platform-tools/adb shell '[ "$(ls /storage/emulated/0/Download | wc -l)" -ge 40 ]'
           sleep 10
