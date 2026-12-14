@@ -474,7 +474,7 @@ pub fn input(
                 "DBG rel id={} dy={:.0} drag={} in={}",
                 touch.id(),
                 touch.distance().y,
-                explorer.drag.map_or(-1, |value| value.0),
+                explorer.drag.map_or(u64::MAX, |value| value.0),
                 node.contains_point(*transform, touch.start_position() * scale)
             );
             if touch.distance().length_squared() < 144.0 {
