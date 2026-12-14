@@ -1026,6 +1026,7 @@ pub fn redraw(
                             Node {
                                 width: percent(100),
                                 flex_grow: 1.0,
+                                flex_basis: px(0),
                                 min_height: px(0),
                                 flex_direction: FlexDirection::Column,
                                 overflow: Overflow::clip(),
@@ -1107,6 +1108,7 @@ pub fn redraw(
                                     Node {
                                         width: percent(100),
                                         flex_grow: 1.0,
+                                        flex_basis: px(0),
                                         min_height: px(0),
                                         flex_direction: FlexDirection::Column,
                                         row_gap: px(4),
