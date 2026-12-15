@@ -252,6 +252,7 @@ jobs:
           from PIL import Image
           main = Image.open('preview/explorer-main.png').convert('RGB')
           drop = Image.open('preview/explorer-dropdown.png').convert('RGB')
+          lab = Image.open('preview/laboratory.png').convert('RGB')
           assert main.size == (1920, 1080), main.size
           def frac(img, box, pred, step=2):
               x0, y0, x1, y1 = box
@@ -295,7 +296,11 @@ jobs:
           assert menu_fill > 0.15, f'dropdown not visible: {menu_fill}'
           sizes_below = frac(drop, (1700, 430, 1875, 700), gray(130, 180))
           assert sizes_below > 0.003, f'sizes hidden by dropdown: {sizes_below}'
-          print('PIXEL CHECKS OK', icon_blob, name_vis, size_vis, sizes_col, pill_white, pill_black, bottom_cols, menu_fill, sizes_below)
+          bar_main = frac(main, (40, 996, 1880, 1044), white)
+          assert bar_main > 0.012, f'bottom module bar missing: {bar_main}'
+          bar_lab = frac(lab, (40, 996, 1880, 1044), white)
+          assert bar_lab > 0.012, f'laboratory bottom bar missing: {bar_lab}'
+          print('PIXEL CHECKS OK', icon_blob, name_vis, size_vis, sizes_col, pill_white, pill_black, bottom_cols, menu_fill, sizes_below, bar_main, bar_lab)
           PY
       - name: Upload Preview
         if: always()

@@ -954,6 +954,78 @@ pub fn redraw(
                                     TextColor(Color::srgb(0.56, 0.56, 0.56)),
                                 ));
                             });
+
+                            panel
+                                .spawn((
+                                    Node {
+                                        width: percent(100),
+                                        height: px(48),
+                                        flex_shrink: 0.0,
+                                        flex_direction: FlexDirection::Row,
+                                        align_items: AlignItems::Center,
+                                        justify_content: JustifyContent::Center,
+                                        column_gap: px(10),
+                                        padding: UiRect::axes(px(10), px(0)),
+                                        border: UiRect::all(px(1)),
+                                        border_radius: BorderRadius::all(px(12)),
+                                        ..node_base()
+                                    },
+                                    BackgroundColor(Color::srgb(0.055, 0.055, 0.055)),
+                                    BorderColor::all(Color::srgb(0.149, 0.149, 0.149)),
+                                ))
+                                .with_children(|bar| {
+                                    bar.spawn((
+                                        Action::Launch,
+                                        Node {
+                                            height: px(34),
+                                            flex_shrink: 0.0,
+                                            padding: UiRect::axes(px(14), px(0)),
+                                            border_radius: BorderRadius::all(px(17)),
+                                            flex_direction: FlexDirection::Row,
+                                            align_items: AlignItems::Center,
+                                            column_gap: px(8),
+                                            ..node_base()
+                                        },
+                                        BackgroundColor(CRUMB_BG),
+                                    ))
+                                    .with_children(|tab| {
+                                        icon(tab, &icons.brand, 16.0, TEXT_SOFT);
+                                        tab.spawn((
+                                            Text::new("Explorer"),
+                                            TextFont {
+                                                font_size: FontSize::Px(13.5),
+                                                weight: FontWeight(600),
+                                                ..text_font_base()
+                                            },
+                                            TextColor(TEXT_SOFT),
+                                        ));
+                                    });
+                                    bar.spawn((
+                                        Node {
+                                            height: px(34),
+                                            flex_shrink: 0.0,
+                                            padding: UiRect::axes(px(14), px(0)),
+                                            border_radius: BorderRadius::all(px(17)),
+                                            flex_direction: FlexDirection::Row,
+                                            align_items: AlignItems::Center,
+                                            column_gap: px(8),
+                                            ..node_base()
+                                        },
+                                        BackgroundColor(WHITE),
+                                    ))
+                                    .with_children(|tab| {
+                                        icon(tab, &icons.laboratory, 16.0, BLACK);
+                                        tab.spawn((
+                                            Text::new("Laboratory"),
+                                            TextFont {
+                                                font_size: FontSize::Px(13.5),
+                                                weight: FontWeight(700),
+                                                ..text_font_base()
+                                            },
+                                            TextColor(BLACK),
+                                        ));
+                                    });
+                                });
                     });
             });
         return;
@@ -1438,6 +1510,79 @@ pub fn redraw(
                             ..node_base()
                         },
                     ));
+
+                    panel
+                        .spawn((
+                            Node {
+                                width: percent(100),
+                                height: px(48),
+                                flex_shrink: 0.0,
+                                flex_direction: FlexDirection::Row,
+                                align_items: AlignItems::Center,
+                                justify_content: JustifyContent::Center,
+                                column_gap: px(10),
+                                padding: UiRect::axes(px(10), px(0)),
+                                border: UiRect::all(px(1)),
+                                border_radius: BorderRadius::all(px(12)),
+                                ..node_base()
+                            },
+                            BackgroundColor(Color::srgb(0.055, 0.055, 0.055)),
+                            BorderColor::all(Color::srgb(0.149, 0.149, 0.149)),
+                        ))
+                        .with_children(|bar| {
+                            bar.spawn((
+                                Action::Root,
+                                Node {
+                                    height: px(34),
+                                    flex_shrink: 0.0,
+                                    padding: UiRect::axes(px(14), px(0)),
+                                    border_radius: BorderRadius::all(px(17)),
+                                    flex_direction: FlexDirection::Row,
+                                    align_items: AlignItems::Center,
+                                    column_gap: px(8),
+                                    ..node_base()
+                                },
+                                BackgroundColor(WHITE),
+                            ))
+                            .with_children(|tab| {
+                                icon(tab, &icons.brand, 16.0, BLACK);
+                                tab.spawn((
+                                    Text::new("Explorer"),
+                                    TextFont {
+                                        font_size: FontSize::Px(13.5),
+                                        weight: FontWeight(700),
+                                        ..text_font_base()
+                                    },
+                                    TextColor(BLACK),
+                                ));
+                            });
+                            bar.spawn((
+                                Action::Lab,
+                                Node {
+                                    height: px(34),
+                                    flex_shrink: 0.0,
+                                    padding: UiRect::axes(px(14), px(0)),
+                                    border_radius: BorderRadius::all(px(17)),
+                                    flex_direction: FlexDirection::Row,
+                                    align_items: AlignItems::Center,
+                                    column_gap: px(8),
+                                    ..node_base()
+                                },
+                                BackgroundColor(CRUMB_BG),
+                            ))
+                            .with_children(|tab| {
+                                icon(tab, &icons.laboratory, 16.0, TEXT_SOFT);
+                                tab.spawn((
+                                    Text::new("Laboratory"),
+                                    TextFont {
+                                        font_size: FontSize::Px(13.5),
+                                        weight: FontWeight(600),
+                                        ..text_font_base()
+                                    },
+                                    TextColor(TEXT_SOFT),
+                                ));
+                            });
+                        });
                     panel
                         .spawn((
                             Menu,
