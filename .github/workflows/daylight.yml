@@ -179,7 +179,7 @@ jobs:
           done
           test "$(wc -c < preview/landing.png)" -gt 12000
           /usr/local/lib/android/sdk/platform-tools/adb shell pidof com.sascee6.bevyfullscreen
-          /usr/local/lib/android/sdk/platform-tools/adb shell input tap 1608 157
+          /usr/local/lib/android/sdk/platform-tools/adb shell input tap 960 321
           for attempt in $(seq 1 30); do
             /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/laboratory.png || true
             if [ "$(wc -c < preview/laboratory.png)" -gt 12000 ] && ! cmp -s preview/landing.png preview/laboratory.png; then break; fi
