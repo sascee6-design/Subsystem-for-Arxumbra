@@ -250,12 +250,15 @@ fn setup(mut commands: Commands, icons: Res<style::Icons>) {
                     TextColor(Color::srgb(0.56, 0.56, 0.56)),
                 ));
             });
-            lab.spawn(Node {
-                margin: UiRect::left(Val::Auto), height: px(44), flex_shrink: 0.0,
-                padding: UiRect::axes(px(20), px(0)), border_radius: BorderRadius::all(px(22)),
-                flex_direction: FlexDirection::Row, align_items: AlignItems::Center,
-                column_gap: px(10), ..style::node_base()
-            }, BackgroundColor(Color::srgb(1.0, 1.0, 1.0))).with_children(|pill| {
+            lab.spawn((
+                Node {
+                    margin: UiRect::left(Val::Auto), height: px(44), flex_shrink: 0.0,
+                    padding: UiRect::axes(px(20), px(0)), border_radius: BorderRadius::all(px(22)),
+                    flex_direction: FlexDirection::Row, align_items: AlignItems::Center,
+                    column_gap: px(10), ..style::node_base()
+                },
+                BackgroundColor(Color::srgb(1.0, 1.0, 1.0)),
+            )).with_children(|pill| {
                 pill.spawn((
                     ImageNode {
                         color: Color::srgb(0.0, 0.0, 0.0),
