@@ -183,10 +183,11 @@ jobs:
           sleep 2
           rm -f preview/drawer-prev.png
           for attempt in $(seq 1 20); do
+            /usr/local/lib/android/sdk/platform-tools/adb shell input swipe 960 700 960 750 200
             /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/drawer.png || true
             if [ "$(wc -c < preview/drawer.png)" -gt 12000 ] && ! cmp -s preview/landing.png preview/drawer.png && cmp -s preview/drawer-prev.png preview/drawer.png; then break; fi
             cp preview/drawer.png preview/drawer-prev.png 2>/dev/null || true
-            sleep 2
+            sleep 1
           done
           for attempt in $(seq 1 8); do
             /usr/local/lib/android/sdk/platform-tools/adb shell input tap 1400 700
