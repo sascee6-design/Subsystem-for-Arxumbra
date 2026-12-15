@@ -616,17 +616,14 @@ pub fn input(
         }
         return;
     };
-    if matches!(action, Action::Drawer) {
-        explorer.drawer = !explorer.drawer;
-        return;
-    }
-    if explorer.drawer {
+    if !matches!(action, Action::Drawer) && explorer.drawer {
         explorer.drawer = false;
         if point.x < window.resolution.physical_width() as f32 * 0.333 {
             return;
         }
     }
     match action {
+        Action::Drawer => explorer.drawer = !explorer.drawer,
         Action::Launch => {
             explorer.stage = 1;
             explorer.navigate(Target::Root);
