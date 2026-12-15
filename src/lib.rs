@@ -115,6 +115,7 @@ fn setup(mut commands: Commands, icons: Res<style::Icons>) {
     commands.spawn(Camera2d);
     commands.spawn((explorer::ScreenRoot, Node {
         width: percent(100), height: percent(100),
+        flex_direction: FlexDirection::Column,
         justify_content: JustifyContent::FlexStart,
         align_items: AlignItems::Start,
         padding: UiRect::all(px(16)),
