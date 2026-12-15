@@ -33,6 +33,8 @@ pub struct MessageLine;
 
 #[derive(Component)]
 pub struct PillSlot;
+
+#[derive(Component)]
 pub struct Drawer;
 
 #[derive(Component)]
