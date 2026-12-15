@@ -33,11 +33,13 @@ pub struct MessageLine;
 
 #[derive(Component)]
 pub struct PillSlot;
+pub struct Drawer;
 
 #[derive(Component)]
 pub enum Action {
     Launch,
     Lab,
+    Drawer,
     Root,
     Go(usize),
     NewToggle,
@@ -77,6 +79,8 @@ pub struct Explorer {
     scroll_target: f32,
     drag: Option<(u64, f32, f32, f32)>,
     drag_v: f32,
+    drawer: bool,
+    drawer_t: f32,
 }
 
 impl Explorer {
@@ -104,6 +108,8 @@ impl Explorer {
             scroll_target: 0.0,
             drag: None,
             drag_v: 0.0,
+            drawer: false,
+            drawer_t: 0.0,
         }
     }
 
@@ -447,6 +453,7 @@ pub fn input(
     windows: Query<&Window>,
     actions: Query<(&Action, &ComputedNode, &UiGlobalTransform, Option<&CalculatedClip>)>,
     mut scroll: Query<(&mut ScrollPosition, &ComputedNode, &UiGlobalTransform), With<List>>,
+    mut drawers: Query<&mut Node, With<Drawer>>,
     mut wheel: MessageReader<MouseWheel>,
     mut keyboard: MessageReader<KeyboardInput>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -534,6 +541,20 @@ pub fn input(
             explorer.scroll_target = (explorer.scroll_target + event.y * factor).clamp(0.0, max_y);
         }
     }
+    let drawer_target = if explorer.drawer { 1.0 } else { 0.0 };
+    if (explorer.drawer_t - drawer_target).abs() > 0.001 {
+        let step = time.delta_secs().min(0.1);
+        explorer.drawer_t += (drawer_target - explorer.drawer_t) * (1.0 - (-20.0 * step).exp());
+        if (explorer.drawer_t - drawer_target).abs() <= 0.001 {
+            explorer.drawer_t = drawer_target;
+        }
+        let slide = Val::Percent(-33.3 * (1.0 - explorer.drawer_t));
+        for mut node in &mut drawers {
+            if node.left != slide {
+                node.left = slide;
+            }
+        }
+    }
     for _ in keyboard.read() {}
     if explorer.stage == 1 {
         let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
@@ -578,7 +599,7 @@ pub fn input(
             continue;
         }
         let rank = match action {
-            Action::Create(_) | Action::Pill(_, _) | Action::NewToggle => 3,
+            Action::Create(_) | Action::Pill(_, _) | Action::NewToggle | Action::Drawer => 3,
             Action::Root | Action::Go(_) => 2,
             Action::Select(_) | Action::Launch | Action::Lab => 1,
         };
@@ -587,7 +608,22 @@ pub fn input(
             chosen_rank = rank;
         }
     }
-    let Some(action) = chosen else { return };
+    let Some(action) = chosen else {
+        if explorer.drawer {
+            explorer.drawer = false;
+        }
+        return;
+    };
+    if matches!(action, Action::Drawer) {
+        explorer.drawer = !explorer.drawer;
+        return;
+    }
+    if explorer.drawer {
+        explorer.drawer = false;
+        if point.x < window.resolution.physical_width() as f32 * 0.333 {
+            return;
+        }
+    }
     match action {
         Action::Launch => {
             explorer.stage = 1;
@@ -1027,6 +1063,7 @@ pub fn redraw(
                                     });
                                 });
                     });
+                drawer(screen, explorer.drawer_t);
             });
         return;
     }
@@ -1625,6 +1662,58 @@ pub fn redraw(
                                 menu_item(menu, 5, "Music", &icons.music);
                             });
                 });
+            drawer(screen, explorer.drawer_t);
+        });
+}
+
+pub fn drawer(screen: &mut ChildSpawnerCommands, open: f32) {
+    screen.spawn((
+        Drawer,
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Percent(-33.3 * (1.0 - open)),
+            top: px(0),
+            width: Val::Percent(33.3),
+            height: percent(100),
+            border: UiRect::all(px(1)),
+            ..node_base()
+        },
+        BackgroundColor(Color::srgb(0.075, 0.075, 0.075)),
+        BorderColor::all(Color::srgb(0.20, 0.20, 0.20)),
+        ZIndex(45),
+    ));
+    screen
+        .spawn((
+            Action::Drawer,
+            Node {
+                position_type: PositionType::Absolute,
+                right: px(40),
+                bottom: px(38),
+                width: px(44),
+                height: px(44),
+                border_radius: BorderRadius::all(px(12)),
+                border: UiRect::all(px(1)),
+                ..node_base()
+            },
+            BackgroundColor(Color::srgb(0.086, 0.086, 0.086)),
+            BorderColor::all(Color::srgb(0.267, 0.267, 0.267)),
+            ZIndex(50),
+        ))
+        .with_children(|bars| {
+            for top in [13.0, 21.0, 29.0] {
+                bars.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(12),
+                        top: Val::Px(top),
+                        width: px(20),
+                        height: px(2),
+                        border_radius: BorderRadius::MAX,
+                        ..node_base()
+                    },
+                    BackgroundColor(Color::srgb(0.88, 0.88, 0.88)),
+                ));
+            }
         });
 }
 

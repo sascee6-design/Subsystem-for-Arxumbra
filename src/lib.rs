@@ -275,5 +275,6 @@ fn setup(mut commands: Commands, icons: Res<style::Icons>) {
                 ));
             });
         });
+        explorer::drawer(screen, 0.0);
     });
 }
