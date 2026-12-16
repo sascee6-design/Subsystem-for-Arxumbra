@@ -3,6 +3,15 @@ name = "Subsystem-for-Arxumbra"
 version = "0.1.0"
 edition = "2024"
 publish = false
+autobins = false
+
+[features]
+desktop = []
+
+[[bin]]
+name = "Subsystem-for-Arxumbra"
+path = "src/main.rs"
+required-features = ["desktop"]
 
 [lib]
 name = "Subsystem_for_Arxumbra"
