@@ -18,7 +18,7 @@ jobs:
       - name: Check desktop entry
         run: |
           cd Crates/Subsystem-for-Arxumbra
-          printf '\n[[bin]]\nname = "dsl_entry"\npath = "src/main.rs"\n' >> Cargo.toml
+          printf '\n[[bin]]\nname = "dsl_entry"\npath = "../../src/main.rs"\n' >> Cargo.toml
           cargo check --bin dsl_entry
           git checkout -- Cargo.toml
       - name: Install APK packager
