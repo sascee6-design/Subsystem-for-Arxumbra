@@ -16,12 +16,12 @@ jobs:
           rustup default nightly-2026-12-10
           rustc --version
       - name: Check desktop entry
-        run: cd Crates/desktop-bin && cargo check
+        run: cd Crates/Subsystem-for-Arxumbra && cargo check
       - name: Install APK packager
         run: cargo install cargo-apk2 --version 1.6.0 --locked
       - name: Configure Android manifest metadata
         run: |
-          cat >> Cargo.toml <<'EOF'
+          cat >> Crates/Subsystem-for-Arxumbra/Cargo.toml <<'EOF'
           [package.metadata.android]
           package = "com.sascee6.bevyfullscreen"
           apk_name = "Subsystem-for-Arxumbra"
@@ -55,6 +55,7 @@ jobs:
         run: |
           mkdir -p .cargo
           printf '[profile.release]\nopt-level = 3\nlto = "thin"\ncodegen-units = 1\nstrip = "symbols"\ndebug = false\ndebug-assertions = false\nincremental = false\npanic = "abort"\n' > .cargo/config.toml
+          cd Crates/Subsystem-for-Arxumbra
           ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/27.3.13750724 \
           CARGO_APK_RELEASE_KEYSTORE="$RUNNER_TEMP/bevy-release.p12" \
           CARGO_APK_RELEASE_KEYSTORE_PASSWORD='${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' \
@@ -63,6 +64,6 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: Subsystem-for-Arxumbra-release
-          path: target/release/apk/Subsystem-for-Arxumbra.apk
+          path: Crates/Subsystem-for-Arxumbra/target/release/apk/Subsystem-for-Arxumbra.apk
           if-no-files-found: error
           retention-days: 30
