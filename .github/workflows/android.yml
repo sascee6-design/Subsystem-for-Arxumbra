@@ -18,10 +18,9 @@ jobs:
       - name: Check desktop entry
         run: |
           cd Crates/Subsystem-for-Arxumbra
-          cargo check --lib
-          RMETA=$(find target/debug -name 'libSubsystem_for_Arxumbra*.rmeta' | head -n1)
-          test -n "$RMETA"
-          rustc --edition 2024 --emit=metadata --crate-name dsl_entry src/main.rs --extern Subsystem_for_Arxumbra="$RMETA" -L dependency=target/debug/deps
+          printf '\n[[bin]]\nname = "dsl_entry"\npath = "src/main.rs"\n' >> Cargo.toml
+          cargo check --bin dsl_entry
+          git checkout -- Cargo.toml
       - name: Install APK packager
         run: cargo install cargo-apk2 --version 1.6.0 --locked
       - name: Configure Android manifest metadata
