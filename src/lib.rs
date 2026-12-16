@@ -1,3 +1,4 @@
+mod dsl;
 mod explorer;
 mod style;
 
@@ -106,7 +107,7 @@ pub fn Window_initialization() {
         .insert_resource(bevy::winit::WinitSettings::desktop_app())
         .insert_resource(ClearColor(Color::srgb(0.0, 0.0, 0.0)))
         .insert_resource(explorer::Explorer::new())
-        .add_systems(Startup, (style::bake_icons, setup).chain())
+        .add_systems(Startup, (style::bake_icons, setup, dsl::run).chain())
         .add_systems(Update, (explorer::input, explorer::redraw).chain())
         .run();
 }
