@@ -73,7 +73,7 @@ jobs:
 
           [[package.metadata.android.application.activity.meta_data]]
           name = "android.app.lib_name"
-          value = "bevy_android_fullscreen"
+          value = "Subsystem_for_Arxumbra"
 
           [[package.metadata.android.application.activity.intent_filter]]
           actions = ["android.intent.action.MAIN"]
@@ -131,14 +131,14 @@ jobs:
       - name: Upload arm64
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: aarch64-Android-bevy-android-fullscreen-Daylight-v0.0.0.0.0.0-s3
+          name: aarch64-Android-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s3
           path: delivery/arm64/
           if-no-files-found: error
           retention-days: 30
       - name: Upload x86_64
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: x86_64-Android-bevy-android-fullscreen-Daylight-v0.0.0.0.0.0-s3
+          name: x86_64-Android-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s3
           path: delivery/x86_64/
           if-no-files-found: error
           retention-days: 30
@@ -369,9 +369,9 @@ jobs:
           if [ -z "$STRIP" ]; then STRIP="$(ls /usr/lib/llvm-*/bin/llvm-strip 2>/dev/null | head -n1 || true)"; fi
           test -n "$STRIP"
           "$STRIP" --strip-all "$RUNNER_TEMP/bevy-bolt"
-          cp "$RUNNER_TEMP/bevy-bolt" delivery/bevy-android-fullscreen
+          cp "$RUNNER_TEMP/bevy-bolt" delivery/Subsystem-for-Arxumbra
           cp Crates/desktop-bin/Cargo.lock delivery/
-          (cd delivery && sha256sum bevy-android-fullscreen Cargo.lock > SHA256SUMS)
+          (cd delivery && sha256sum Subsystem-for-Arxumbra Cargo.lock > SHA256SUMS)
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: Linux-x86_64

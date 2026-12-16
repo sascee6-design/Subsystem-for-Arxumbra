@@ -5,4 +5,4 @@ edition = "2024"
 publish = false
 
 [dependencies]
-bevy-android-fullscreen = { path = "../.." }
+Subsystem-for-Arxumbra = { path = "../.." }

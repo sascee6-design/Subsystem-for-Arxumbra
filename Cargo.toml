@@ -1,12 +1,12 @@
 [package]
-name = "bevy-android-fullscreen"
+name = "Subsystem-for-Arxumbra"
 version = "0.1.0"
 edition = "2024"
 publish = false
 autobins = false
 
 [lib]
-name = "bevy_android_fullscreen"
+name = "Subsystem_for_Arxumbra"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]

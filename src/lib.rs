@@ -1,4 +1,4 @@
-mod dsl;
+pub mod api;
 
 use bevy::prelude::*;
 
@@ -104,7 +104,7 @@ pub fn Window_initialization() {
         ))
         .insert_resource(bevy::winit::WinitSettings::desktop_app())
         .insert_resource(ClearColor(Color::srgb(0.0, 0.0, 0.0)))
-        .add_systems(Startup, (setup, dsl::run).chain())
+        .add_systems(Startup, (setup, api::run).chain())
         .run();
 }
 
