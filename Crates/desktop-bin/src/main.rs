@@ -15,5 +15,5 @@ const PROGRAM: &str = r#"Subsystem-for-Arxumbra::Bootstrap() {
 };"#;
 
 fn main() {
-    Subsystem_for_Arxumbra::bootstrap(PROGRAM);
+    Subsystem_for_Arxumbra::api::bootstrap(PROGRAM);
 }
