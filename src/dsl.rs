@@ -1,8 +1,14 @@
 use bevy::prelude::*;
-
-use crate::{explorer, style};
+use bevy::ui::{
+    AlignContent, AlignItems, AlignSelf, BoxSizing, BorderRadius, Display, FlexDirection, FlexWrap,
+    GridAutoFlow, GridPlacement, InlineDirection, JustifyContent, JustifyItems, JustifySelf, Node,
+    Overflow, OverflowClipMargin, PositionType, UiRect, Val,
+};
 
 pub type Props = Vec<(String, String)>;
+
+#[derive(Component)]
+pub struct Root;
 
 #[derive(Default)]
 pub struct Scene {
@@ -173,44 +179,90 @@ pub fn parse(src: &str) -> Scene {
     scene
 }
 
-pub fn run(mut commands: Commands, roots: Query<&explorer::ScreenRoot>) {
+fn base() -> Node {
+    Node {
+        display: Display::DEFAULT,
+        box_sizing: BoxSizing::DEFAULT,
+        position_type: PositionType::DEFAULT,
+        overflow: Overflow::DEFAULT,
+        scrollbar_width: 0.0,
+        overflow_clip_margin: OverflowClipMargin::DEFAULT,
+        left: Val::Auto,
+        right: Val::Auto,
+        top: Val::Auto,
+        bottom: Val::Auto,
+        width: Val::Auto,
+        height: Val::Auto,
+        min_width: Val::Auto,
+        min_height: Val::Auto,
+        max_width: Val::Auto,
+        max_height: Val::Auto,
+        aspect_ratio: None,
+        align_items: AlignItems::DEFAULT,
+        justify_items: JustifyItems::DEFAULT,
+        align_self: AlignSelf::DEFAULT,
+        justify_self: JustifySelf::DEFAULT,
+        align_content: AlignContent::DEFAULT,
+        justify_content: JustifyContent::DEFAULT,
+        direction: InlineDirection::Ltr,
+        margin: UiRect::DEFAULT,
+        padding: UiRect::DEFAULT,
+        border: UiRect::DEFAULT,
+        border_radius: BorderRadius::DEFAULT,
+        flex_direction: FlexDirection::DEFAULT,
+        flex_wrap: FlexWrap::DEFAULT,
+        flex_grow: 0.0,
+        flex_shrink: 1.0,
+        flex_basis: Val::Auto,
+        row_gap: Val::ZERO,
+        column_gap: Val::ZERO,
+        grid_auto_flow: GridAutoFlow::DEFAULT,
+        grid_template_rows: Vec::new(),
+        grid_template_columns: Vec::new(),
+        grid_auto_rows: Vec::new(),
+        grid_auto_columns: Vec::new(),
+        grid_column: GridPlacement::DEFAULT,
+        grid_row: GridPlacement::DEFAULT,
+    }
+}
+
+pub fn run(mut commands: Commands) {
     let scene = parse(PROGRAM);
-    let Some(root) = roots.iter().next() else {
-        return;
-    };
-    commands.entity(root).with_children(|screen| {
-        for (world, sprite, props) in &scene.protos {
-            if !scene.spawns.iter().any(|(w, s)| w == world && s == sprite) {
-                continue;
-            }
-            let axis = |key: &str| {
-                props
+    commands
+        .spawn((Root, Node { width: percent(100), height: percent(100), ..base() }))
+        .with_children(|screen| {
+            for (world, sprite, props) in &scene.protos {
+                if !scene.spawns.iter().any(|(w, s)| w == world && s == sprite) {
+                    continue;
+                }
+                let axis = |key: &str| {
+                    props
+                        .iter()
+                        .rev()
+                        .find(|(k, _)| k == key)
+                        .and_then(|(_, v)| v.parse::<f32>().ok())
+                        .unwrap_or(0.0)
+                };
+                let hex = props
                     .iter()
                     .rev()
-                    .find(|(k, _)| k == key)
-                    .and_then(|(_, v)| v.parse::<f32>().ok())
-                    .unwrap_or(0.0)
-            };
-            let hex = props
-                .iter()
-                .rev()
-                .find(|(k, _)| k == "C")
-                .map(|(_, v)| v.as_str())
-                .and_then(|v| u32::from_str_radix(v, 16).ok())
-                .unwrap_or(0);
-            screen.spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(axis("X")), top: px(axis("Y")),
-                    width: px(axis("W")), height: px(axis("H")),
-                    ..style::node_base()
-                },
-                BackgroundColor(Color::srgb(
-                    ((hex >> 16) & 255) as f32 / 255.0,
-                    ((hex >> 8) & 255) as f32 / 255.0,
-                    (hex & 255) as f32 / 255.0,
-                )),
-            ));
-        }
-    });
+                    .find(|(k, _)| k == "C")
+                    .map(|(_, v)| v.as_str())
+                    .and_then(|v| u32::from_str_radix(v, 16).ok())
+                    .unwrap_or(0);
+                screen.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(axis("X")), top: px(axis("Y")),
+                        width: px(axis("W")), height: px(axis("H")),
+                        ..base()
+                    },
+                    BackgroundColor(Color::srgb(
+                        ((hex >> 16) & 255) as f32 / 255.0,
+                        ((hex >> 8) & 255) as f32 / 255.0,
+                        (hex & 255) as f32 / 255.0,
+                    )),
+                ));
+            }
+        });
 }
