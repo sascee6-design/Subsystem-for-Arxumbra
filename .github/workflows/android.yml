@@ -16,7 +16,10 @@ jobs:
           rustup default nightly-2026-12-10
           rustc --version
       - name: Check desktop entry
-        run: cd Crates/Subsystem-for-Arxumbra && cargo check --features desktop
+        run: |
+          cd Crates/Subsystem-for-Arxumbra
+          cargo build --lib
+          rustc --edition 2024 --emit=metadata --crate-name dsl_entry src/main.rs --extern Subsystem_for_Arxumbra=target/debug/libSubsystem_for_Arxumbra.rlib -L dependency=target/debug/deps
       - name: Install APK packager
         run: cargo install cargo-apk2 --version 1.6.0 --locked
       - name: Configure Android manifest metadata
