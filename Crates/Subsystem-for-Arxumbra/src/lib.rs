@@ -222,13 +222,19 @@ macro_rules! Bootstrap {
         static WORLDS: &[Subsystem_for_Arxumbra::WorldDesc] = &[$($worlds)*];
         Subsystem_for_Arxumbra::run(WORLDS)
     }};
-    (@roots ($($worlds:tt)*) Subsystem_for_Arxumbra::World_initialization($name:literal) { $($body:tt)* } $(,)? $($rest:tt)*) => {
+    (@roots ($($worlds:tt)*) Subsystem_for_Arxumbra::World_initialization($name:literal) { $($body:tt)* } $($rest:tt)*) => {
         $crate::Bootstrap! { @world ($($worlds)*) ($($rest)*) () () () ($($body)*) }
+    };
+    (@roots ($($worlds:tt)*) , $($rest:tt)*) => {
+        $crate::Bootstrap! { @roots ($($worlds)*) $($rest)* }
     };
     (@roots ($($worlds:tt)*)) => {
         $crate::Bootstrap! { @done ($($worlds)*) }
     };
-    (@world ($($worlds:tt)*) ($($rest:tt)*) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) (Subsystem_for_Arxumbra::Sprite_initialization($sname:literal) { X: $x:expr, Y: $y:expr, W: $w:expr, H: $h:expr, C: $color:tt $(,)? } $(,)? $($body:tt)*)) => {
+    (@world ($($worlds:tt)*) ($($rest:tt)*) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) (, $($body:tt)*)) => {
+        $crate::Bootstrap! { @world ($($worlds)*) ($($rest)*) ($($checks)*) ($($inits)*) ($($spawns)*) ($($body)*) }
+    };
+    (@world ($($worlds:tt)*) ($($rest:tt)*) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) (Subsystem_for_Arxumbra::Sprite_initialization($sname:literal) { X: $x:expr, Y: $y:expr, W: $w:expr, H: $h:expr, C: $color:tt $(,)? } $($body:tt)*)) => {
         $crate::Bootstrap! { @world ($($worlds)*) ($($rest)*)
             ($($checks)* const _: () = assert!(($w >= 0) && ($w <= 100) && ($h >= 0) && ($h <= 100));)
             ($($inits)* Subsystem_for_Arxumbra::SpriteBlueprint {
@@ -244,7 +250,7 @@ macro_rules! Bootstrap {
             ($($spawns)*)
             ($($body)*) }
     };
-    (@world ($($worlds:tt)*) ($($rest:tt)*) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) (Subsystem_for_Arxumbra::World_spawning($wname:literal) { $(Subsystem_for_Arxumbra::Sprite_spawning($pname:literal) {} $(,)?)* } $(,)? $($body:tt)*)) => {
+    (@world ($($worlds:tt)*) ($($rest:tt)*) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) (Subsystem_for_Arxumbra::World_spawning($wname:literal) { $(Subsystem_for_Arxumbra::Sprite_spawning($pname:literal) {} $(,)?)* } $($body:tt)*)) => {
         $crate::Bootstrap! { @world ($($worlds)*) ($($rest)*) ($($checks)*) ($($inits)*)
             ($($spawns)* $(Subsystem_for_Arxumbra::index_of(BLUEPRINTS, $pname),)*)
             ($($body)*) }
@@ -255,7 +261,7 @@ macro_rules! Bootstrap {
             const BLUEPRINTS: &[Subsystem_for_Arxumbra::SpriteBlueprint] = &[$($inits)*];
             const SPAWNS: &[usize] = &[$($spawns)*];
             Subsystem_for_Arxumbra::WorldDesc { sprites: BLUEPRINTS, spawns: SPAWNS }
-        },) ($($rest)*) }
+        },) $($rest)* }
     };
     ($($t:tt)*) => {
         $crate::Bootstrap! { @roots () $($t)* }
