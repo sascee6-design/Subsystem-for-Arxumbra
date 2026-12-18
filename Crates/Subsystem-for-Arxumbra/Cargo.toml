@@ -7,7 +7,7 @@ autobins = false
 
 [lib]
 name = "Subsystem_for_Arxumbra"
-crate-type = ["cdylib", "rlib"]
+crate-type = ["rlib"]
 
 [dependencies]
 bevy = { git = "https://github.com/bevyengine/bevy.git", rev = "2dd36e64b87b39adcb0282fd1cac282c1588819d", default-features = false, features = [
@@ -24,10 +24,7 @@ bevy = { git = "https://github.com/bevyengine/bevy.git", rev = "2dd36e64b87b39ad
     "bevy_sprite_render",
     "bevy_window",
     "bevy_winit",
+    "android-native-activity",
+    "x11",
+    "wayland",
 ] }
-
-[target.'cfg(target_os = "android")'.dependencies]
-bevy = { git = "https://github.com/bevyengine/bevy.git", rev = "2dd36e64b87b39adcb0282fd1cac282c1588819d", default-features = false, features = ["android-native-activity"] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-bevy = { git = "https://github.com/bevyengine/bevy.git", rev = "2dd36e64b87b39adcb0282fd1cac282c1588819d", default-features = false, features = ["x11", "wayland"] }

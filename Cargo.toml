@@ -16,6 +16,3 @@ path = "src/main.rs"
 
 [dependencies]
 Subsystem-for-Arxumbra = { path = "Crates/Subsystem-for-Arxumbra" }
-
-[target.'cfg(target_os = "android")'.dependencies]
-bevy = { git = "https://github.com/bevyengine/bevy.git", rev = "2dd36e64b87b39adcb0282fd1cac282c1588819d", default-features = false, features = ["android-native-activity"] }

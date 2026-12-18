@@ -5,6 +5,17 @@ use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode, WindowResized};
 
 pub use bevy::prelude::bevy_main;
 
+#[cfg(target_os = "android")]
+unsafe extern "Rust" {
+    fn __arxumbra_worlds() -> &'static [WorldDesc];
+}
+
+#[cfg(target_os = "android")]
+#[bevy_main]
+fn main() {
+    run(unsafe { __arxumbra_worlds() });
+}
+
 #[repr(C, align(16))]
 #[derive(Clone, Copy)]
 pub struct PackedRgb {
@@ -275,6 +286,12 @@ pub fn run(worlds: &'static [WorldDesc]) {
 macro_rules! Bootstrap {
     (@done ($($worlds:tt)*)) => {{
         static WORLDS: &[$crate::WorldDesc] = &[$($worlds)*];
+        #[cfg(target_os = "android")]
+        #[unsafe(no_mangle)]
+        extern "Rust" fn __arxumbra_worlds() -> &'static [$crate::WorldDesc] {
+            WORLDS
+        }
+        #[cfg(not(target_os = "android"))]
         $crate::run(WORLDS)
     }};
     (@roots ($($worlds:tt)*) Subsystem_for_Arxumbra::World_initialization($name:literal) { $($body:tt)* } $($rest:tt)*) => {

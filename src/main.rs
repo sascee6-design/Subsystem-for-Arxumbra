@@ -1,6 +1,5 @@
 mod icons;
 
-#[Subsystem_for_Arxumbra::bevy_main]
 fn main() {
     Subsystem_for_Arxumbra::Bootstrap! {
         Subsystem_for_Arxumbra::World_initialization( "Home" ) {

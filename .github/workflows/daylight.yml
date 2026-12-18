@@ -6,7 +6,6 @@ permissions:
   contents: read
 jobs:
   emulator_check:
-    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04
     timeout-minutes: 12
     steps:
@@ -240,7 +239,6 @@ jobs:
           if-no-files-found: error
           retention-days: 30
   linux:
-    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04
     timeout-minutes: 120
     steps:
@@ -267,11 +265,7 @@ jobs:
             if [ -z "$BOLT" ]; then BOLT="$(ls /usr/lib/llvm-*/bin/llvm-bolt /usr/bin/llvm-bolt* 2>/dev/null | head -n1 || true)"; fi
           fi
           test -n "$BOLT"
-          if ! "$BOLT" -reorder-blocks=ext-tsp -reorder-functions=hfsort+ -split-functions -split-all-cold -split-eh -icf=1 -jump-tables=move -peepholes=all -plt=all -use-gnu-stack -dyno-stats target/release/Subsystem-for-Arxumbra -o "$RUNNER_TEMP/bevy-bolt"; then
-            if ! "$BOLT" -reorder-blocks=ext-tsp -reorder-functions=hfsort+ -split-functions -split-all-cold -split-eh -icf=1 -jump-tables=move -peepholes=all -dyno-stats target/release/Subsystem-for-Arxumbra -o "$RUNNER_TEMP/bevy-bolt"; then
-              "$BOLT" -reorder-blocks=ext-tsp -reorder-functions=cdsort -split-functions -split-all-cold -split-eh -icf=1 -jump-tables=move -peepholes=all -dyno-stats target/release/Subsystem-for-Arxumbra -o "$RUNNER_TEMP/bevy-bolt"
-            fi
-          fi
+          "$BOLT" -reorder-blocks=ext-tsp -reorder-functions=hfsort+ -split-functions -split-all-cold -split-eh -icf=1 -jump-tables=move -peepholes=all -dyno-stats target/release/Subsystem-for-Arxumbra -o "$RUNNER_TEMP/bevy-bolt"
           test -s "$RUNNER_TEMP/bevy-bolt"
           STRIP="$(command -v llvm-strip || true)"
           if [ -z "$STRIP" ]; then STRIP="$(ls /usr/lib/llvm-*/bin/llvm-strip 2>/dev/null | head -n1 || true)"; fi
