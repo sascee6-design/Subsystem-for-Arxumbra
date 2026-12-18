@@ -236,6 +236,8 @@ pub fn run(worlds: &'static [WorldDesc]) {
         ))
         .insert_resource(winit_settings())
         .insert_resource(ClearColor(Color::srgb(0.0, 0.0, 0.0)))
+        .insert_resource(bevy::a11y::AccessibilityRequested::default())
+        .insert_resource(bevy::a11y::ManageAccessibilityUpdates::default())
         .insert_resource(Scene(worlds))
         .add_systems(Startup, spawn_all)
         .add_systems(Update, resize)
