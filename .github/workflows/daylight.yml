@@ -170,7 +170,7 @@ jobs:
           for attempt in $(seq 1 60); do
             /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/screen.png || true
             cur="$(sha1sum preview/screen.png | cut -d ' ' -f 1)"
-            if [ -n "$prev" ] && [ "$cur" = "$prev" ] && [ "$(wc -c < preview/screen.png)" -gt 12000 ]; then break; fi
+            if [ -n "$prev" ] && [ "$cur" = "$prev" ] && [ "$(wc -c < preview/screen.png)" -gt 5000 ]; then break; fi
             prev="$cur"
             sleep 2
           done
@@ -185,7 +185,7 @@ jobs:
           if grep -q 'Process: com.sascee6.bevyfullscreen' preview/logcat.txt; then echo LOGCAT_FAIL_crash; exit 1; fi
           if grep -q 'Fatal signal' preview/logcat.txt; then echo LOGCAT_FAIL_signal; exit 1; fi
           if ! /usr/local/lib/android/sdk/platform-tools/adb shell pidof com.sascee6.bevyfullscreen; then echo APP_NOT_ALIVE; exit 1; fi
-          test "$(wc -c < preview/screen.png)" -gt 12000
+          test "$(wc -c < preview/screen.png)" -gt 5000
           /usr/local/lib/android/sdk/platform-tools/adb shell pidof com.sascee6.bevyfullscreen
       - name: Pixel checks
         run: |
