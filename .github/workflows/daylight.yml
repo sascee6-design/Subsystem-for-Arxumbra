@@ -1,10 +1,12 @@
 name: Daylight
 on:
+  push:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   emulator_check:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04
     timeout-minutes: 12
     steps:
@@ -23,7 +25,6 @@ jobs:
           timeout 180 /usr/local/lib/android/sdk/platform-tools/adb wait-for-device
           timeout 300 bash -c 'until [ "$(/usr/local/lib/android/sdk/platform-tools/adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
   build:
-    needs: emulator_check
     runs-on: ubuntu-26.04
     timeout-minutes: 180
     steps:
@@ -46,11 +47,15 @@ jobs:
           rustup toolchain install nightly-2026-12-10 --profile minimal --target aarch64-linux-android --target x86_64-linux-android
           rustup default nightly-2026-12-10
           rustc --version
+      - name: Install Wayland headers
+        run: sudo apt-get update && sudo apt-get install -y libwayland-dev
+      - name: Check all targets
+        run: cargo check --all-targets
       - name: Install APK packager
         run: cargo install cargo-apk2 --version 1.6.0 --locked
       - name: Configure Android manifest metadata
         run: |
-          cat >> Cargo.toml <<'EOF'
+          cat >> Crates/Subsystem-for-Arxumbra/Cargo.toml <<'EOF'
           [package.metadata.android]
           package = "com.sascee6.bevyfullscreen"
           apk_name = "bevy-fullscreen"
@@ -87,11 +92,12 @@ jobs:
         run: |
           mkdir -p .cargo
           printf '[profile.release]\nopt-level = 3\nlto = "fat"\ncodegen-units = 1\nstrip = "symbols"\ndebug = false\ndebug-assertions = false\nincremental = false\npanic = "abort"\n\n[build]\nrustflags = ["-C", "target-cpu=generic", "-Zlocation-detail=none", "-Zfmt-debug=none", "-Zshare-generics=yes"]\n' > .cargo/config.toml
+          (cd Crates/Subsystem-for-Arxumbra && \
           ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/27.3.13750724 \
           CARGO_APK_RELEASE_KEYSTORE="$RUNNER_TEMP/bevy-release.p12" \
           CARGO_APK_RELEASE_KEYSTORE_PASSWORD='${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' \
-          cargo apk2 build --release --target aarch64-linux-android
-          APK="$PWD/target/release/apk/bevy-fullscreen.apk"
+          cargo apk2 build --release --target aarch64-linux-android)
+          APK="$PWD/Crates/Subsystem-for-Arxumbra/target/release/apk/bevy-fullscreen.apk"
           WORK="$RUNNER_TEMP/so-arm64"
           rm -rf "$WORK"
           mkdir -p "$WORK"
@@ -103,14 +109,15 @@ jobs:
       - name: Save arm64 APK
         run: |
           mkdir -p delivery/arm64 delivery/x86_64 preview
-          cp target/release/apk/bevy-fullscreen.apk delivery/arm64/
+          cp Crates/Subsystem-for-Arxumbra/target/release/apk/bevy-fullscreen.apk delivery/arm64/
       - name: Compile and sign Android x86_64 APK
         run: |
+          (cd Crates/Subsystem-for-Arxumbra && \
           ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/27.3.13750724 \
           CARGO_APK_RELEASE_KEYSTORE="$RUNNER_TEMP/bevy-release.p12" \
           CARGO_APK_RELEASE_KEYSTORE_PASSWORD='${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' \
-          cargo apk2 build --release --target x86_64-linux-android
-          APK="$PWD/target/release/apk/bevy-fullscreen.apk"
+          cargo apk2 build --release --target x86_64-linux-android)
+          APK="$PWD/Crates/Subsystem-for-Arxumbra/target/release/apk/bevy-fullscreen.apk"
           WORK="$RUNNER_TEMP/so-x86_64"
           rm -rf "$WORK"
           mkdir -p "$WORK"
@@ -119,7 +126,7 @@ jobs:
           (cd "$WORK" && zip -q -r -n '.so:' "$APK" lib)
           /usr/local/lib/android/sdk/build-tools/35.0.0/zipalign -p -f 4 "$APK" "$RUNNER_TEMP/x86_64-aligned.apk"
           /usr/local/lib/android/sdk/build-tools/35.0.0/apksigner sign --ks "$RUNNER_TEMP/bevy-release.p12" --ks-pass pass:'${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' --key-pass pass:'${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' --out "$APK" "$RUNNER_TEMP/x86_64-aligned.apk"
-          cp target/release/apk/bevy-fullscreen.apk delivery/x86_64/
+          cp Crates/Subsystem-for-Arxumbra/target/release/apk/bevy-fullscreen.apk delivery/x86_64/
       - name: Verify release APK signatures and checksums
         run: |
           test -s Cargo.lock
@@ -143,6 +150,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Install emulator and system image
+        if: github.event_name == 'workflow_dispatch'
         run: |
           test -e /dev/kvm
           sudo chmod a+rw /dev/kvm
@@ -153,6 +161,7 @@ jobs:
           test -s "$HOME/.android/avd/daylight.ini"
           test -s "$HOME/.android/avd/daylight.avd/config.ini"
       - name: Smoke test and screenshot
+        if: github.event_name == 'workflow_dispatch'
         timeout-minutes: 20
         run: |
           ANDROID_AVD_HOME="$HOME/.android/avd" /usr/local/lib/android/sdk/emulator/emulator -avd daylight -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
@@ -265,6 +274,7 @@ jobs:
           if grep -q 'ANR in com.sascee6.bevyfullscreen' preview/logcat.txt; then echo GATE_FAIL_anr; exit 1; fi
           wc -c delivery/arm64/bevy-fullscreen.apk delivery/x86_64/bevy-fullscreen.apk > preview/sizes.txt
       - name: Pixel checks
+        if: github.event_name == 'workflow_dispatch'
         run: |
           python3 -m pip install --quiet pillow
           python3 - <<'PY'
@@ -332,7 +342,7 @@ jobs:
           print('PIXEL CHECKS OK', icon_blob, name_vis, size_vis, sizes_col, pill_white, pill_black, bottom_cols, menu_fill, sizes_below, bar_main, bar_lab, drawer_fill, drawer_pin, drawer_edge, drawer_tall)
           PY
       - name: Upload Preview
-        if: always()
+        if: always() && github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: Preview
@@ -348,14 +358,14 @@ jobs:
       - name: Install Linux dependencies and Rust
         run: |
           sudo apt-get update
-          sudo apt-get install -y libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-0 libudev-dev libvulkan1
+          sudo apt-get install -y libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-0 libudev-dev libvulkan1 libwayland-dev
           rustup toolchain install nightly-2026-12-10 --profile minimal
           rustup default nightly-2026-12-10
       - name: Build Linux
         run: |
           mkdir -p .cargo delivery
           printf '[profile.release]\nopt-level = 3\nlto = "fat"\ncodegen-units = 1\nstrip = "none"\npanic = "abort"\n\n[build]\nrustflags = ["-C", "target-cpu=generic", "-Zlocation-detail=none", "-Zfmt-debug=none", "-Zshare-generics=yes", "-Clink-arg=-Wl,--gc-sections", "-Clink-arg=-Wl,--emit-relocs"]\n' > .cargo/config.toml
-          cargo build --release --manifest-path Crates/Subsystem-for-Arxumbra/Cargo.toml
+          cargo build --release
           BOLT="$(command -v llvm-bolt || true)"
           if [ -z "$BOLT" ]; then BOLT="$(ls /usr/lib/llvm-*/bin/llvm-bolt 2>/dev/null | head -n1 || true)"; fi
           if [ -z "$BOLT" ]; then
@@ -364,13 +374,13 @@ jobs:
             if [ -z "$BOLT" ]; then BOLT="$(ls /usr/lib/llvm-*/bin/llvm-bolt /usr/bin/llvm-bolt* 2>/dev/null | head -n1 || true)"; fi
           fi
           test -n "$BOLT"
-          "$BOLT" Crates/Subsystem-for-Arxumbra/target/release/Subsystem-for-Arxumbra -o "$RUNNER_TEMP/bevy-bolt"
+          "$BOLT" target/release/Subsystem-for-Arxumbra -o "$RUNNER_TEMP/bevy-bolt"
           STRIP="$(command -v llvm-strip || true)"
           if [ -z "$STRIP" ]; then STRIP="$(ls /usr/lib/llvm-*/bin/llvm-strip 2>/dev/null | head -n1 || true)"; fi
           test -n "$STRIP"
           "$STRIP" --strip-all "$RUNNER_TEMP/bevy-bolt"
           cp "$RUNNER_TEMP/bevy-bolt" delivery/Subsystem-for-Arxumbra
-          cp Crates/Subsystem-for-Arxumbra/Cargo.lock delivery/
+          cp Cargo.lock delivery/
           (cd delivery && sha256sum Subsystem-for-Arxumbra Cargo.lock > SHA256SUMS)
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:

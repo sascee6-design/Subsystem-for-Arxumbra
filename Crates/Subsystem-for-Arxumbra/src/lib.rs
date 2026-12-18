@@ -120,13 +120,22 @@ fn spawn_all(mut commands: Commands, scene: Res<Scene>, windows: Query<&Window, 
                 (|(wx, wy, sw, sh): (f32, f32, f32, f32)| {
                     commands.spawn((
                         Sprite {
+                            image: Handle::Uuid(
+                                bevy::asset::AssetId::<bevy::image::Image>::DEFAULT_UUID,
+                                core::marker::PhantomData,
+                            ),
+                            texture_atlas: None,
                             color: Color::srgb(
                                 world.sprites[i].color.r,
                                 world.sprites[i].color.g,
                                 world.sprites[i].color.b,
                             ),
+                            flip_x: false,
+                            flip_y: false,
                             custom_size: Some(Vec2::new(sw, sh)),
-                            ..Default::default()
+                            rect: None,
+                            image_mode: bevy::sprite::SpriteImageMode::Auto,
+                            alpha_mode: bevy::sprite::SpriteAlphaMode::Blend,
                         },
                         Transform::from_xyz(wx, wy, idx as f32),
                         Rect(world.sprites[i].rect),
@@ -186,14 +195,22 @@ pub fn run(worlds: &'static [WorldDesc]) {
             bevy::transform::TransformPlugin,
             bevy::input::InputPlugin,
             WindowPlugin {
-                primary_window: Some(Window {
-                    mode: WindowMode::BorderlessFullscreen(MonitorSelection::Current),
-                    decorations: false,
-                    ..Default::default()
+                primary_window: WindowPlugin::default().primary_window.map(|mut w: Window| {
+                    w.mode = WindowMode::BorderlessFullscreen(MonitorSelection::Current);
+                    w.decorations = false;
+                    w
                 }),
-                ..Default::default()
+                ..WindowPlugin::default()
             },
-            bevy::asset::AssetPlugin::default(),
+            bevy::asset::AssetPlugin {
+                file_path: String::from("assets"),
+                processed_file_path: String::from("imported_assets/Default"),
+                watch_for_changes_override: None,
+                use_asset_processor_override: None,
+                mode: bevy::asset::AssetMode::Unprocessed,
+                meta_check: bevy::asset::AssetMetaCheck::Always,
+                unapproved_path_mode: bevy::asset::UnapprovedPathMode::Forbid,
+            },
             bevy::winit::WinitPlugin { run_on_any_thread: false },
         ))
         .add_plugins((

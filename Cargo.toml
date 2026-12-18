@@ -1,0 +1,13 @@
+[package]
+name = "subsystem-for-axxumbra-desktop"
+version = "0.1.0"
+edition = "2024"
+publish = false
+autobins = false
+
+[[bin]]
+name = "Subsystem-for-Arxumbra"
+path = "src/main.rs"
+
+[dependencies]
+Subsystem-for-Arxumbra = { path = "Crates/Subsystem-for-Arxumbra" }
