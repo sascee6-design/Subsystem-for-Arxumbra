@@ -124,7 +124,7 @@ fn spawn_all(mut commands: Commands, scene: Res<Scene>, windows: Query<&Window, 
 }
 
 #[inline(always)]
-fn resize(mut events: EventReader<WindowResized>, mut sprites: Query<(&Rect, &mut Sprite, &mut Transform)>) {
+fn resize(mut events: MessageReader<WindowResized>, mut sprites: Query<(&Rect, &mut Sprite, &mut Transform)>) {
     for event in events.read() {
         for (rect, mut sprite, mut transform) in sprites.iter_mut() {
             sprite.custom_size = Some(Vec2::new(
