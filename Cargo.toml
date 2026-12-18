@@ -5,9 +5,17 @@ edition = "2024"
 publish = false
 autobins = false
 
+[lib]
+name = "Subsystem_for_Arxumbra"
+path = "src/main.rs"
+crate-type = ["cdylib"]
+
 [[bin]]
 name = "Subsystem-for-Arxumbra"
 path = "src/main.rs"
 
 [dependencies]
 Subsystem-for-Arxumbra = { path = "Crates/Subsystem-for-Arxumbra" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+bevy = { git = "https://github.com/bevyengine/bevy.git", rev = "2dd36e64b87b39adcb0282fd1cac282c1588819d", default-features = false, features = ["android-native-activity"] }

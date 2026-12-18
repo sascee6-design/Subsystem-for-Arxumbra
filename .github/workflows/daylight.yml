@@ -55,7 +55,7 @@ jobs:
         run: cargo install cargo-apk2 --version 1.6.0 --locked
       - name: Configure Android manifest metadata
         run: |
-          cat >> Crates/Subsystem-for-Arxumbra/Cargo.toml <<'EOF'
+          cat >> Cargo.toml <<'EOF'
           [package.metadata.android]
           package = "com.sascee6.bevyfullscreen"
           apk_name = "bevy-fullscreen"
@@ -93,25 +93,23 @@ jobs:
           mkdir -p .cargo Crates/Subsystem-for-Arxumbra/.cargo
           printf '[profile.release]\nopt-level = 3\nlto = "fat"\ncodegen-units = 1\nstrip = "symbols"\ndebug = false\ndebug-assertions = false\nincremental = false\npanic = "abort"\n\n[build]\nrustflags = ["-C", "target-cpu=generic", "-Zlocation-detail=none", "-Zfmt-debug=none", "-Zshare-generics=yes"]\n' > .cargo/config.toml
           cp .cargo/config.toml Crates/Subsystem-for-Arxumbra/.cargo/config.toml
-          (cd Crates/Subsystem-for-Arxumbra && \
           ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/27.3.13750724 \
           CARGO_APK_RELEASE_KEYSTORE="$RUNNER_TEMP/bevy-release.p12" \
           CARGO_APK_RELEASE_KEYSTORE_PASSWORD='${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' \
-          cargo apk2 build --release --target aarch64-linux-android)
-          APK="$PWD/Crates/Subsystem-for-Arxumbra/target/release/apk/bevy-fullscreen.apk"
+          cargo apk2 build --release --target aarch64-linux-android --lib
+          APK="$PWD/target/release/apk/bevy-fullscreen.apk"
           test -s "$APK"
       - name: Save arm64 APK
         run: |
           mkdir -p delivery/arm64 delivery/x86_64 preview
-          cp Crates/Subsystem-for-Arxumbra/target/release/apk/bevy-fullscreen.apk delivery/arm64/
+          cp target/release/apk/bevy-fullscreen.apk delivery/arm64/
       - name: Compile and sign Android x86_64 APK
         run: |
-          (cd Crates/Subsystem-for-Arxumbra && \
           ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/27.3.13750724 \
           CARGO_APK_RELEASE_KEYSTORE="$RUNNER_TEMP/bevy-release.p12" \
           CARGO_APK_RELEASE_KEYSTORE_PASSWORD='${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' \
-          cargo apk2 build --release --target x86_64-linux-android)
-          APK="$PWD/Crates/Subsystem-for-Arxumbra/target/release/apk/bevy-fullscreen.apk"
+          cargo apk2 build --release --target x86_64-linux-android --lib
+          APK="$PWD/target/release/apk/bevy-fullscreen.apk"
           test -s "$APK"
           cp "$APK" delivery/x86_64/
       - name: Verify release APK signatures and checksums
@@ -256,7 +254,10 @@ jobs:
       - name: Build Linux
         run: |
           mkdir -p .cargo delivery
-          printf '[profile.release]\nopt-level = 3\nlto = "fat"\ncodegen-units = 1\nstrip = "none"\npanic = "abort"\n\n[build]\nrustflags = ["-C", "target-cpu=generic", "-Zlocation-detail=none", "-Zfmt-debug=none", "-Zshare-generics=yes", "-Clink-arg=-Wl,--gc-sections", "-Clink-arg=-Wl,--emit-relocs", "-Clink-arg=-Wl,-O3"]\n' > .cargo/config.toml
+          printf '[profile.release]\nopt-level = 3\nlto = "fat"\ncodegen-units = 1\nstrip = "none"\npanic = "abort"\n\n[build]\nrustflags = ["-C", "target-cpu=generic", "-Zlocation-detail=none", "-Zfmt-debug=none", "-Zshare-generics=yes", "-Clink-arg=-Wl,--gc-sections", "-Clink-arg=-Wl,--emit-relocs", "-Clink-arg=-Wl,-O3", "-Clink-arg=-Wl,--icf=all"]\n' > .cargo/config.toml
+          if ! printf 'int main(void){return 0;}' | cc -x c - -Wl,--icf=all -o "$RUNNER_TEMP/icf-probe" 2>/dev/null; then
+            sed -i 's/, "-Clink-arg=-Wl,--icf=all"//' .cargo/config.toml
+          fi
           cargo build --release
           BOLT="$(command -v llvm-bolt || true)"
           if [ -z "$BOLT" ]; then BOLT="$(ls /usr/lib/llvm-*/bin/llvm-bolt 2>/dev/null | head -n1 || true)"; fi
@@ -266,8 +267,10 @@ jobs:
             if [ -z "$BOLT" ]; then BOLT="$(ls /usr/lib/llvm-*/bin/llvm-bolt /usr/bin/llvm-bolt* 2>/dev/null | head -n1 || true)"; fi
           fi
           test -n "$BOLT"
-          if ! "$BOLT" -reorder-blocks=ext-tsp -reorder-functions=cdsort -split-functions -split-all-cold -split-eh -icf=1 -jump-tables=move -peepholes=all -dyno-stats target/release/Subsystem-for-Arxumbra -o "$RUNNER_TEMP/bevy-bolt"; then
-            "$BOLT" -reorder-blocks=ext-tsp -reorder-functions=hfsort+ -split-functions -split-all-cold -split-eh -icf=1 -jump-tables=move -peepholes=all -dyno-stats target/release/Subsystem-for-Arxumbra -o "$RUNNER_TEMP/bevy-bolt"
+          if ! "$BOLT" -reorder-blocks=ext-tsp -reorder-functions=hfsort+ -split-functions -split-all-cold -split-eh -icf=1 -jump-tables=move -peepholes=all -plt=all -use-gnu-stack -dyno-stats target/release/Subsystem-for-Arxumbra -o "$RUNNER_TEMP/bevy-bolt"; then
+            if ! "$BOLT" -reorder-blocks=ext-tsp -reorder-functions=hfsort+ -split-functions -split-all-cold -split-eh -icf=1 -jump-tables=move -peepholes=all -dyno-stats target/release/Subsystem-for-Arxumbra -o "$RUNNER_TEMP/bevy-bolt"; then
+              "$BOLT" -reorder-blocks=ext-tsp -reorder-functions=cdsort -split-functions -split-all-cold -split-eh -icf=1 -jump-tables=move -peepholes=all -dyno-stats target/release/Subsystem-for-Arxumbra -o "$RUNNER_TEMP/bevy-bolt"
+            fi
           fi
           test -s "$RUNNER_TEMP/bevy-bolt"
           STRIP="$(command -v llvm-strip || true)"

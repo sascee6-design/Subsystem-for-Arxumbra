@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode, WindowResized};
 
-mod icons;
+pub use bevy::prelude::bevy_main;
 
 #[repr(C, align(16))]
 #[derive(Clone, Copy)]
@@ -127,11 +127,11 @@ fn spawn_all(
     commands.spawn(Camera2d);
     windows.iter().for_each(|window| {
         scene.0.iter().for_each(|world| {
-            world.spawns.iter().enumerate().for_each(|(idx, &i)| {
+            world.spawns.iter().enumerate().map(|(idx, &i)| (idx, &world.sprites[i])).for_each(|(idx, blueprint)| {
                 (|(wx, wy, sw, sh): (f32, f32, f32, f32)| {
                     commands.spawn((
                         Sprite {
-                            image: if world.sprites[i].icon.is_empty() {
+                            image: if blueprint.icon.is_empty() {
                                 Handle::Uuid(
                                     bevy::asset::AssetId::<bevy::image::Image>::DEFAULT_UUID,
                                     core::marker::PhantomData,
@@ -144,16 +144,16 @@ fn spawn_all(
                                         depth_or_array_layers: 1,
                                     },
                                     bevy::render::render_resource::TextureDimension::D2,
-                                    world.sprites[i].icon.to_vec(),
+                                    blueprint.icon.to_vec(),
                                     bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
                                     bevy::asset::RenderAssetUsages::RENDER_WORLD,
                                 ))
                             },
                             texture_atlas: None,
                             color: Color::srgb(
-                                world.sprites[i].color.r,
-                                world.sprites[i].color.g,
-                                world.sprites[i].color.b,
+                                blueprint.color.r,
+                                blueprint.color.g,
+                                blueprint.color.b,
                             ),
                             flip_x: false,
                             flip_y: false,
@@ -163,9 +163,9 @@ fn spawn_all(
                             alpha_mode: bevy::sprite::SpriteAlphaMode::Blend,
                         },
                         Transform::from_xyz(wx, wy, idx as f32),
-                        Rect(world.sprites[i].rect),
+                        Rect(blueprint.rect),
                     ));
-                })(project(world.sprites[i].rect, window.width(), window.height()));
+                })(project(blueprint.rect, window.width(), window.height()));
             });
         });
     });
@@ -340,43 +340,5 @@ macro_rules! Bootstrap {
     };
     ($($t:tt)*) => {
         $crate::Bootstrap! { @roots () $($t)* }
-    };
-}
-
-#[bevy_main]
-#[inline(always)]
-pub fn main() {
-    Bootstrap! {
-        Subsystem_for_Arxumbra::World_initialization( "Home" ) {
-            Subsystem_for_Arxumbra::Sprite_initialization( "Background" ) {
-                X: 0,
-                Y: 0,
-                W: 100,
-                H: 100,
-                C: 0A0A0D
-            },
-            Subsystem_for_Arxumbra::Sprite_initialization( "Panel" ) {
-                X: 0,
-                Y: 0,
-                W: 33.3,
-                H: 100,
-                C: 18181F
-            },
-
-            Subsystem_for_Arxumbra::Sprite_initialization( "FlaskIcon" ) {
-                X: 24,
-                Y: 24,
-                W: 4,
-                H: 7,
-                C: E2E8F0,
-                I: icons::FLASK
-            },
-
-            Subsystem_for_Arxumbra::World_spawning( "Home" ) {
-                Subsystem_for_Arxumbra::Sprite_spawning( "Background" ) {},
-                Subsystem_for_Arxumbra::Sprite_spawning( "Panel" ) {},
-                Subsystem_for_Arxumbra::Sprite_spawning( "FlaskIcon" ) {}
-            }
-        }
     };
 }
