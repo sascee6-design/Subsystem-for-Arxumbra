@@ -1,5 +1,7 @@
 pub mod api;
 
+pub use api::{Bootstrap, Sprite, Sprite_initialization, Sprite_spawning, World_initialization, World_spawning};
+
 use bevy::prelude::*;
 
 #[cfg(not(any(target_os = "android", target_os = "ios", target_os = "linux", target_os = "macos", target_os = "windows")))]
