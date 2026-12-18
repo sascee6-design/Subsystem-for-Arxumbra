@@ -205,10 +205,13 @@ pub fn run(worlds: &'static [WorldDesc]) {
             bevy::transform::TransformPlugin,
             bevy::input::InputPlugin,
             (|mut p: WindowPlugin| {
-                p.primary_window.as_mut().map_or((), |w| {
-                    w.mode = WindowMode::BorderlessFullscreen(MonitorSelection::Current);
-                    w.decorations = false;
-                });
+                match p.primary_window.as_mut() {
+                    Some(w) => {
+                        w.mode = WindowMode::BorderlessFullscreen(MonitorSelection::Current);
+                        w.decorations = false;
+                    }
+                    None => {}
+                }
                 p
             })(WindowPlugin::default()),
             bevy::asset::AssetPlugin {
