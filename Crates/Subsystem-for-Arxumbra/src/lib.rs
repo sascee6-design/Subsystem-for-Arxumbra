@@ -1,6 +1,4 @@
 #![allow(non_snake_case)]
-#![allow(stable_features)]
-#![feature(const_fn_floating_point_arithmetic)]
 
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode, WindowResized};
@@ -18,8 +16,8 @@ pub struct PackedRgb {
 pub struct PercentageRect {
     pub x: f32,
     pub y: f32,
-    pub w: f32,
-    pub h: f32,
+    pub w_factor: f32,
+    pub h_factor: f32,
 }
 
 #[repr(C)]
@@ -75,20 +73,27 @@ pub const fn parse_rgb(src: &str) -> PackedRgb {
 }
 
 #[inline(always)]
+pub const fn str_eq(a: &str, b: &str) -> bool {
+    let x = a.as_bytes();
+    let y = b.as_bytes();
+    if x.len() != y.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < x.len() {
+        if x[i] != y[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+#[inline(always)]
 pub const fn index_of(table: &[SpriteBlueprint], name: &str) -> usize {
-    let n = name.as_bytes();
     let mut i = 0;
     while i < table.len() {
-        let b = table[i].name.as_bytes();
-        let mut j = 0;
-        let mut hit = b.len() == n.len();
-        while hit && j < n.len() {
-            if b[j] != n[j] {
-                hit = false;
-            }
-            j += 1;
-        }
-        if hit {
+        if str_eq(table[i].name, name) {
             return i;
         }
         i += 1;
@@ -97,44 +102,52 @@ pub const fn index_of(table: &[SpriteBlueprint], name: &str) -> usize {
 }
 
 #[inline(always)]
+fn project(rect: PercentageRect, win_w: f32, win_h: f32) -> (f32, f32, f32, f32) {
+    (
+        (rect.x + (win_w * rect.w_factor) * 0.5) - (win_w * 0.5),
+        (win_h * 0.5) - (rect.y + (win_h * rect.h_factor) * 0.5),
+        win_w * rect.w_factor,
+        win_h * rect.h_factor,
+    )
+}
+
+#[inline(always)]
 fn spawn_all(mut commands: Commands, scene: Res<Scene>, windows: Query<&Window, With<PrimaryWindow>>) {
     commands.spawn(Camera2d);
-    for window in windows.iter() {
-        for world in scene.0.iter() {
-            for &i in world.spawns.iter() {
-                commands.spawn((
-                    Sprite {
-                        color: Color::srgb(
-                            world.sprites[i].color.r,
-                            world.sprites[i].color.g,
-                            world.sprites[i].color.b,
-                        ),
-                        custom_size: Some(Vec2::new(
-                            window.width() * (world.sprites[i].rect.w * 0.01),
-                            window.height() * (world.sprites[i].rect.h * 0.01),
-                        )),
-                        ..Default::default()
-                    },
-                    Transform::from_xyz(world.sprites[i].rect.x, world.sprites[i].rect.y, 0.0),
-                    Rect(world.sprites[i].rect),
-                ));
-            }
-        }
-    }
+    windows.iter().for_each(|window| {
+        scene.0.iter().for_each(|world| {
+            world.spawns.iter().enumerate().for_each(|(idx, &i)| {
+                (|(wx, wy, sw, sh): (f32, f32, f32, f32)| {
+                    commands.spawn((
+                        Sprite {
+                            color: Color::srgb(
+                                world.sprites[i].color.r,
+                                world.sprites[i].color.g,
+                                world.sprites[i].color.b,
+                            ),
+                            custom_size: Some(Vec2::new(sw, sh)),
+                            ..Default::default()
+                        },
+                        Transform::from_xyz(wx, wy, idx as f32),
+                        Rect(world.sprites[i].rect),
+                    ));
+                })(project(world.sprites[i].rect, window.width(), window.height()));
+            });
+        });
+    });
 }
 
 #[inline(always)]
 fn resize(mut events: MessageReader<WindowResized>, mut sprites: Query<(&Rect, &mut Sprite, &mut Transform)>) {
-    for event in events.read() {
-        for (rect, mut sprite, mut transform) in sprites.iter_mut() {
-            sprite.custom_size = Some(Vec2::new(
-                event.width * (rect.0.w * 0.01),
-                event.height * (rect.0.h * 0.01),
-            ));
-            transform.translation.x = rect.0.x;
-            transform.translation.y = rect.0.y;
-        }
-    }
+    events.read().for_each(|event| {
+        sprites.iter_mut().for_each(|(rect, mut sprite, mut transform)| {
+            (|(wx, wy, sw, sh): (f32, f32, f32, f32)| {
+                sprite.custom_size = Some(Vec2::new(sw, sh));
+                transform.translation.x = wx;
+                transform.translation.y = wy;
+            })(project(rect.0, event.width, event.height));
+        });
+    });
 }
 
 #[inline(always)]
@@ -180,15 +193,7 @@ pub fn run(worlds: &'static [WorldDesc]) {
                 }),
                 ..Default::default()
             },
-            bevy::asset::AssetPlugin {
-                file_path: "assets".to_string(),
-                processed_file_path: "imported_assets/Default".to_string(),
-                watch_for_changes_override: None,
-                use_asset_processor_override: None,
-                mode: bevy::asset::AssetMode::Unprocessed,
-                meta_check: bevy::asset::AssetMetaCheck::Always,
-                unapproved_path_mode: bevy::asset::UnapprovedPathMode::Forbid,
-            },
+            bevy::asset::AssetPlugin::default(),
             bevy::winit::WinitPlugin { run_on_any_thread: false },
         ))
         .add_plugins((
@@ -212,6 +217,7 @@ pub fn run(worlds: &'static [WorldDesc]) {
 }
 
 #[bevy_main]
+#[inline(always)]
 pub fn main() {
     run(&[]);
 }
@@ -219,11 +225,11 @@ pub fn main() {
 #[macro_export]
 macro_rules! Bootstrap {
     (@done ($($worlds:tt)*)) => {{
-        static WORLDS: &[Subsystem_for_Arxumbra::WorldDesc] = &[$($worlds)*];
-        Subsystem_for_Arxumbra::run(WORLDS)
+        static WORLDS: &[$crate::WorldDesc] = &[$($worlds)*];
+        $crate::run(WORLDS)
     }};
     (@roots ($($worlds:tt)*) Subsystem_for_Arxumbra::World_initialization($name:literal) { $($body:tt)* } $($rest:tt)*) => {
-        $crate::Bootstrap! { @world ($($worlds)*) ($($rest)*) () () () ($($body)*) }
+        $crate::Bootstrap! { @world ($($worlds)*) ($($rest)*) ($name) () () () ($($body)*) }
     };
     (@roots ($($worlds:tt)*) , $($rest:tt)*) => {
         $crate::Bootstrap! { @roots ($($worlds)*) $($rest)* }
@@ -231,36 +237,38 @@ macro_rules! Bootstrap {
     (@roots ($($worlds:tt)*)) => {
         $crate::Bootstrap! { @done ($($worlds)*) }
     };
-    (@world ($($worlds:tt)*) ($($rest:tt)*) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) (, $($body:tt)*)) => {
-        $crate::Bootstrap! { @world ($($worlds)*) ($($rest)*) ($($checks)*) ($($inits)*) ($($spawns)*) ($($body)*) }
+    (@world ($($worlds:tt)*) ($($rest:tt)*) ($init_name:literal) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) (, $($body:tt)*)) => {
+        $crate::Bootstrap! { @world ($($worlds)*) ($($rest)*) ($init_name) ($($checks)*) ($($inits)*) ($($spawns)*) ($($body)*) }
     };
-    (@world ($($worlds:tt)*) ($($rest:tt)*) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) (Subsystem_for_Arxumbra::Sprite_initialization($sname:literal) { X: $x:expr, Y: $y:expr, W: $w:expr, H: $h:expr, C: $color:tt $(,)? } $($body:tt)*)) => {
-        $crate::Bootstrap! { @world ($($worlds)*) ($($rest)*)
-            ($($checks)* const _: () = assert!(($w >= 0) && ($w <= 100) && ($h >= 0) && ($h <= 100));)
-            ($($inits)* Subsystem_for_Arxumbra::SpriteBlueprint {
+    (@world ($($worlds:tt)*) ($($rest:tt)*) ($init_name:literal) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) (Subsystem_for_Arxumbra::Sprite_initialization($sname:literal) { X: $x:expr, Y: $y:expr, W: $w:expr, H: $h:expr, C: $color:tt $(,)? } $($body:tt)*)) => {
+        $crate::Bootstrap! { @world ($($worlds)*) ($($rest)*) ($init_name)
+            ($($checks)* const _: () = assert!((($w as f32) >= 0.0) && (($w as f32) <= 100.0) && (($h as f32) >= 0.0) && (($h as f32) <= 100.0));)
+            ($($inits)* $crate::SpriteBlueprint {
                 name: $sname,
-                rect: Subsystem_for_Arxumbra::PercentageRect {
+                rect: $crate::PercentageRect {
                     x: ($x as f32),
                     y: ($y as f32),
-                    w: ($w as f32),
-                    h: ($h as f32),
+                    w_factor: ($w as f32) * 0.01,
+                    h_factor: ($h as f32) * 0.01,
                 },
-                color: Subsystem_for_Arxumbra::parse_rgb(stringify!($color)),
+                color: $crate::parse_rgb(stringify!($color)),
             },)
             ($($spawns)*)
             ($($body)*) }
     };
-    (@world ($($worlds:tt)*) ($($rest:tt)*) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) (Subsystem_for_Arxumbra::World_spawning($wname:literal) { $(Subsystem_for_Arxumbra::Sprite_spawning($pname:literal) {} $(,)?)* } $($body:tt)*)) => {
-        $crate::Bootstrap! { @world ($($worlds)*) ($($rest)*) ($($checks)*) ($($inits)*)
-            ($($spawns)* $(Subsystem_for_Arxumbra::index_of(BLUEPRINTS, $pname),)*)
+    (@world ($($worlds:tt)*) ($($rest:tt)*) ($init_name:literal) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) (Subsystem_for_Arxumbra::World_spawning($wname:literal) { $(Subsystem_for_Arxumbra::Sprite_spawning($pname:literal) {} $(,)?)* } $($body:tt)*)) => {
+        $crate::Bootstrap! { @world ($($worlds)*) ($($rest)*) ($init_name)
+            ($($checks)* const _: () = assert!($crate::str_eq($wname, $init_name));)
+            ($($inits)*)
+            ($($spawns)* $($crate::index_of(BLUEPRINTS, $pname),)*)
             ($($body)*) }
     };
-    (@world ($($worlds:tt)*) ($($rest:tt)*) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) ()) => {
+    (@world ($($worlds:tt)*) ($($rest:tt)*) ($init_name:literal) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) ()) => {
         $crate::Bootstrap! { @roots ($($worlds)* {
             $($checks)*
-            const BLUEPRINTS: &[Subsystem_for_Arxumbra::SpriteBlueprint] = &[$($inits)*];
+            const BLUEPRINTS: &[$crate::SpriteBlueprint] = &[$($inits)*];
             const SPAWNS: &[usize] = &[$($spawns)*];
-            Subsystem_for_Arxumbra::WorldDesc { sprites: BLUEPRINTS, spawns: SPAWNS }
+            $crate::WorldDesc { sprites: BLUEPRINTS, spawns: SPAWNS }
         },) $($rest)* }
     };
     ($($t:tt)*) => {

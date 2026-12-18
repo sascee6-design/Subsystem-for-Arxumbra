@@ -19,7 +19,7 @@ jobs:
         run: |
           cd Crates/Subsystem-for-Arxumbra
           printf '\n[[bin]]\nname = "dsl_entry"\npath = "../../src/main.rs"\n' >> Cargo.toml
-          cargo check --bin dsl_entry
+          cargo check --all-targets
           git checkout -- Cargo.toml
       - name: Install APK packager
         run: cargo install cargo-apk2 --version 1.6.0 --locked

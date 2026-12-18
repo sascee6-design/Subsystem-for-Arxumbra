@@ -30,7 +30,7 @@ bevy = { git = "https://github.com/bevyengine/bevy.git", rev = "2dd36e64b87b39ad
 bevy = { git = "https://github.com/bevyengine/bevy.git", rev = "2dd36e64b87b39adcb0282fd1cac282c1588819d", default-features = false, features = ["android-native-activity"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-bevy = { git = "https://github.com/bevyengine/bevy.git", rev = "2dd36e64b87b39adcb0282fd1cac282c1588819d", default-features = false, features = ["x11"] }
+bevy = { git = "https://github.com/bevyengine/bevy.git", rev = "2dd36e64b87b39adcb0282fd1cac282c1588819d", default-features = false, features = ["x11", "wayland"] }
 
 [profile.release]
 lto = "fat"
