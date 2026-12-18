@@ -34,9 +34,11 @@ pub struct WorldDesc {
     pub spawns: &'static [usize],
 }
 
+#[repr(C)]
 #[derive(Resource)]
 struct Scene(&'static [WorldDesc]);
 
+#[repr(C)]
 #[derive(Component)]
 struct Rect(PercentageRect);
 
@@ -160,6 +162,14 @@ fn resize(mut events: MessageReader<WindowResized>, mut sprites: Query<(&Rect, &
 }
 
 #[inline(always)]
+fn winit_settings() -> bevy::winit::WinitSettings {
+    #[cfg(target_os = "android")]
+    return bevy::winit::WinitSettings::game();
+    #[cfg(not(target_os = "android"))]
+    bevy::winit::WinitSettings::desktop_app()
+}
+
+#[inline(always)]
 pub fn run(worlds: &'static [WorldDesc]) {
     App::new()
         .add_plugins((
@@ -194,14 +204,13 @@ pub fn run(worlds: &'static [WorldDesc]) {
             bevy::time::TimePlugin,
             bevy::transform::TransformPlugin,
             bevy::input::InputPlugin,
-            WindowPlugin {
-                primary_window: WindowPlugin::default().primary_window.map(|mut w: Window| {
+            (|mut p: WindowPlugin| {
+                p.primary_window.as_mut().map_or((), |w| {
                     w.mode = WindowMode::BorderlessFullscreen(MonitorSelection::Current);
                     w.decorations = false;
-                    w
-                }),
-                ..WindowPlugin::default()
-            },
+                });
+                p
+            })(WindowPlugin::default()),
             bevy::asset::AssetPlugin {
                 file_path: String::from("assets"),
                 processed_file_path: String::from("imported_assets/Default"),
@@ -225,18 +234,12 @@ pub fn run(worlds: &'static [WorldDesc]) {
             bevy::sprite::SpritePlugin,
             bevy::sprite_render::SpriteRenderPlugin,
         ))
-        .insert_resource(bevy::winit::WinitSettings::desktop_app())
+        .insert_resource(winit_settings())
         .insert_resource(ClearColor(Color::srgb(0.0, 0.0, 0.0)))
         .insert_resource(Scene(worlds))
         .add_systems(Startup, spawn_all)
         .add_systems(Update, resize)
         .run();
-}
-
-#[bevy_main]
-#[inline(always)]
-pub fn main() {
-    run(&[]);
 }
 
 #[macro_export]
@@ -290,5 +293,33 @@ macro_rules! Bootstrap {
     };
     ($($t:tt)*) => {
         $crate::Bootstrap! { @roots () $($t)* }
+    };
+}
+
+#[bevy_main]
+#[inline(always)]
+pub fn main() {
+    Bootstrap! {
+        Subsystem_for_Arxumbra::World_initialization( "Home" ) {
+            Subsystem_for_Arxumbra::Sprite_initialization( "Background" ) {
+                X: 0,
+                Y: 0,
+                W: 100,
+                H: 100,
+                C: 0A0A0D
+            },
+            Subsystem_for_Arxumbra::Sprite_initialization( "Panel" ) {
+                X: 0,
+                Y: 0,
+                W: 33.3,
+                H: 100,
+                C: 18181F
+            },
+
+            Subsystem_for_Arxumbra::World_spawning( "Home" ) {
+                Subsystem_for_Arxumbra::Sprite_spawning( "Background" ) {},
+                Subsystem_for_Arxumbra::Sprite_spawning( "Panel" ) {}
+            }
+        }
     };
 }

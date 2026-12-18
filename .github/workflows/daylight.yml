@@ -90,22 +90,16 @@ jobs:
           printf '%s' '${{ secrets.ANDROID_KEYSTORE_BASE64 }}' | base64 --decode > "$RUNNER_TEMP/bevy-release.p12"
       - name: Compile, package and sign release APK
         run: |
-          mkdir -p .cargo
+          mkdir -p .cargo Crates/Subsystem-for-Arxumbra/.cargo
           printf '[profile.release]\nopt-level = 3\nlto = "fat"\ncodegen-units = 1\nstrip = "symbols"\ndebug = false\ndebug-assertions = false\nincremental = false\npanic = "abort"\n\n[build]\nrustflags = ["-C", "target-cpu=generic", "-Zlocation-detail=none", "-Zfmt-debug=none", "-Zshare-generics=yes"]\n' > .cargo/config.toml
+          cp .cargo/config.toml Crates/Subsystem-for-Arxumbra/.cargo/config.toml
           (cd Crates/Subsystem-for-Arxumbra && \
           ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/27.3.13750724 \
           CARGO_APK_RELEASE_KEYSTORE="$RUNNER_TEMP/bevy-release.p12" \
           CARGO_APK_RELEASE_KEYSTORE_PASSWORD='${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' \
           cargo apk2 build --release --target aarch64-linux-android)
           APK="$PWD/Crates/Subsystem-for-Arxumbra/target/release/apk/bevy-fullscreen.apk"
-          WORK="$RUNNER_TEMP/so-arm64"
-          rm -rf "$WORK"
-          mkdir -p "$WORK"
-          (cd "$WORK" && unzip -q -o "$APK" 'lib/*')
-          find "$WORK/lib" -name '*.so' -exec /usr/local/lib/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip --strip-all {} +
-          (cd "$WORK" && zip -q -r -n '.so:' "$APK" lib)
-          /usr/local/lib/android/sdk/build-tools/35.0.0/zipalign -p -f 4 "$APK" "$RUNNER_TEMP/arm64-aligned.apk"
-          /usr/local/lib/android/sdk/build-tools/35.0.0/apksigner sign --ks "$RUNNER_TEMP/bevy-release.p12" --ks-pass pass:'${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' --key-pass pass:'${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' --out "$APK" "$RUNNER_TEMP/arm64-aligned.apk"
+          test -s "$APK"
       - name: Save arm64 APK
         run: |
           mkdir -p delivery/arm64 delivery/x86_64 preview
@@ -118,15 +112,8 @@ jobs:
           CARGO_APK_RELEASE_KEYSTORE_PASSWORD='${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' \
           cargo apk2 build --release --target x86_64-linux-android)
           APK="$PWD/Crates/Subsystem-for-Arxumbra/target/release/apk/bevy-fullscreen.apk"
-          WORK="$RUNNER_TEMP/so-x86_64"
-          rm -rf "$WORK"
-          mkdir -p "$WORK"
-          (cd "$WORK" && unzip -q -o "$APK" 'lib/*')
-          find "$WORK/lib" -name '*.so' -exec /usr/local/lib/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip --strip-all {} +
-          (cd "$WORK" && zip -q -r -n '.so:' "$APK" lib)
-          /usr/local/lib/android/sdk/build-tools/35.0.0/zipalign -p -f 4 "$APK" "$RUNNER_TEMP/x86_64-aligned.apk"
-          /usr/local/lib/android/sdk/build-tools/35.0.0/apksigner sign --ks "$RUNNER_TEMP/bevy-release.p12" --ks-pass pass:'${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' --key-pass pass:'${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' --out "$APK" "$RUNNER_TEMP/x86_64-aligned.apk"
-          cp Crates/Subsystem-for-Arxumbra/target/release/apk/bevy-fullscreen.apk delivery/x86_64/
+          test -s "$APK"
+          cp "$APK" delivery/x86_64/
       - name: Verify release APK signatures and checksums
         run: |
           test -s Cargo.lock
@@ -150,7 +137,6 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Install emulator and system image
-        if: github.event_name == 'workflow_dispatch'
         run: |
           test -e /dev/kvm
           sudo chmod a+rw /dev/kvm
@@ -161,7 +147,6 @@ jobs:
           test -s "$HOME/.android/avd/daylight.ini"
           test -s "$HOME/.android/avd/daylight.avd/config.ini"
       - name: Smoke test and screenshot
-        if: github.event_name == 'workflow_dispatch'
         timeout-minutes: 20
         run: |
           ANDROID_AVD_HOME="$HOME/.android/avd" /usr/local/lib/android/sdk/emulator/emulator -avd daylight -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
@@ -171,178 +156,59 @@ jobs:
           /usr/local/lib/android/sdk/platform-tools/adb shell input keyevent 82
           /usr/local/lib/android/sdk/platform-tools/adb shell wm size 1920x1080
           /usr/local/lib/android/sdk/platform-tools/adb shell wm density 160
+          /usr/local/lib/android/sdk/platform-tools/adb shell settings put global policy_control 'immersive.full=*'
+          mkdir -p preview
           /usr/local/lib/android/sdk/platform-tools/adb install -r delivery/x86_64/bevy-fullscreen.apk
-          /usr/local/lib/android/sdk/platform-tools/adb shell appops set com.sascee6.bevyfullscreen MANAGE_EXTERNAL_STORAGE allow
-          /usr/local/lib/android/sdk/platform-tools/adb shell 'mkdir -p /storage/emulated/0/aaa_scroll01; for i in $(seq 1 40); do mkdir -p /storage/emulated/0/aaa_scroll01/f$i; done'
-          /usr/local/lib/android/sdk/platform-tools/adb shell '[ "$(ls /storage/emulated/0/aaa_scroll01 | wc -l)" -ge 40 ]'
-          sleep 10
+          /usr/local/lib/android/sdk/platform-tools/adb logcat -c
           /usr/local/lib/android/sdk/platform-tools/adb shell am start -W -n com.sascee6.bevyfullscreen/android.app.NativeActivity
           for attempt in $(seq 1 60); do
             if ! /usr/local/lib/android/sdk/platform-tools/adb shell dumpsys window windows | grep -q 'Splash Screen com.sascee6.bevyfullscreen'; then break; fi
             sleep 2
           done
-          for attempt in $(seq 1 45); do
-            /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/landing.png || true
-            if [ "$(wc -c < preview/landing.png)" -gt 12000 ]; then break; fi
+          sleep 5
+          prev=""
+          for attempt in $(seq 1 60); do
+            /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/screen.png || true
+            cur="$(sha1sum preview/screen.png | cut -d ' ' -f 1)"
+            if [ -n "$prev" ] && [ "$cur" = "$prev" ] && [ "$(wc -c < preview/screen.png)" -gt 12000 ]; then break; fi
+            prev="$cur"
             sleep 2
           done
-          test "$(wc -c < preview/landing.png)" -gt 12000
-          /usr/local/lib/android/sdk/platform-tools/adb shell pidof com.sascee6.bevyfullscreen
-          /usr/local/lib/android/sdk/platform-tools/adb shell input tap 1858 1020
-          sleep 2
-          rm -f preview/drawer-prev.png
-          for attempt in $(seq 1 20); do
-            /usr/local/lib/android/sdk/platform-tools/adb shell input swipe 960 700 960 750 200
-            /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/drawer.png || true
-            if [ "$(wc -c < preview/drawer.png)" -gt 12000 ] && ! cmp -s preview/landing.png preview/drawer.png && cmp -s preview/drawer-prev.png preview/drawer.png; then break; fi
-            cp preview/drawer.png preview/drawer-prev.png 2>/dev/null || true
-            sleep 1
-          done
-          for attempt in $(seq 1 8); do
-            /usr/local/lib/android/sdk/platform-tools/adb shell input tap 1400 700
-            sleep 2
-            /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/drawer-closed.png || true
-            if cmp -s preview/landing.png preview/drawer-closed.png; then break; fi
-          done
-          /usr/local/lib/android/sdk/platform-tools/adb shell input tap 960 321
-          for attempt in $(seq 1 30); do
-            /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/laboratory.png || true
-            if [ "$(wc -c < preview/laboratory.png)" -gt 12000 ] && ! cmp -s preview/landing.png preview/laboratory.png; then break; fi
-            sleep 2
-          done
-          /usr/local/lib/android/sdk/platform-tools/adb shell pidof com.sascee6.bevyfullscreen
-          /usr/local/lib/android/sdk/platform-tools/adb shell input tap 1834 56
-          for attempt in $(seq 1 30); do
-            /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/explorer-main.png || true
-            if [ "$(wc -c < preview/explorer-main.png)" -gt 12000 ] && ! cmp -s preview/landing.png preview/explorer-main.png && ! cmp -s preview/laboratory.png preview/explorer-main.png; then break; fi
-            sleep 2
-          done
-          /usr/local/lib/android/sdk/platform-tools/adb shell pidof com.sascee6.bevyfullscreen
-          /usr/local/lib/android/sdk/platform-tools/adb shell input tap 300 160
-          sleep 2
-          for attempt in $(seq 1 15); do
-            /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/explorer-selected.png || true
-            if [ "$(wc -c < preview/explorer-selected.png)" -gt 12000 ] && ! cmp -s preview/explorer-main.png preview/explorer-selected.png; then break; fi
-            sleep 2
-          done
-          /usr/local/lib/android/sdk/platform-tools/adb shell input tap 300 160
-          sleep 2
-          for attempt in $(seq 1 15); do
-            /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/explorer-folder.png || true
-            if [ "$(wc -c < preview/explorer-folder.png)" -gt 12000 ] && ! cmp -s preview/explorer-selected.png preview/explorer-folder.png; then break; fi
-            sleep 2
-          done
-          /usr/local/lib/android/sdk/platform-tools/adb shell input swipe 960 820 960 300 400
-          sleep 3
-          for attempt in $(seq 1 15); do
-            /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/explorer-scrolled.png || true
-            if [ "$(wc -c < preview/explorer-scrolled.png)" -gt 12000 ] && ! cmp -s preview/explorer-folder.png preview/explorer-scrolled.png; then break; fi
-            sleep 2
-          done
-          /usr/local/lib/android/sdk/platform-tools/adb shell pidof com.sascee6.bevyfullscreen
-          /usr/local/lib/android/sdk/platform-tools/adb shell input tap 1834 56
-          sleep 1
-          for attempt in $(seq 1 30); do
-            /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/explorer-dropdown.png || true
-            if [ "$(wc -c < preview/explorer-dropdown.png)" -gt 12000 ] && ! cmp -s preview/explorer-scrolled.png preview/explorer-dropdown.png; then break; fi
-            sleep 2
-          done
+          test "$(wc -c < preview/screen.png)" -gt 12000
           /usr/local/lib/android/sdk/platform-tools/adb shell pidof com.sascee6.bevyfullscreen
           for log_attempt in 1 2 3 4 5; do
             if /usr/local/lib/android/sdk/platform-tools/adb logcat -d > preview/logcat.txt 2>/dev/null && [ -s preview/logcat.txt ]; then break; fi
             sleep 3
           done
           test -s preview/logcat.txt
-          grep -i -E 'panicked|panic|fatal|bevy|wgpu|nativeactivity|androidruntime' preview/logcat.txt | tail -120 || true
-          test "$(wc -c < preview/landing.png)" -gt 12000
-          test "$(wc -c < preview/laboratory.png)" -gt 12000
-          if cmp -s preview/landing.png preview/laboratory.png; then echo GATE_FAIL_lab_enter; exit 1; fi
-          if cmp -s preview/laboratory.png preview/explorer-main.png; then echo GATE_FAIL_lab_to_files; exit 1; fi
-          test "$(wc -c < preview/explorer-main.png)" -gt 12000
-          if cmp -s preview/landing.png preview/explorer-main.png; then echo GATE_FAIL_landing_equals_main; exit 1; fi
-          test "$(wc -c < preview/drawer.png)" -gt 12000
-          if cmp -s preview/landing.png preview/drawer.png; then echo GATE_FAIL_drawer; exit 1; fi
-          if ! cmp -s preview/landing.png preview/drawer-closed.png; then echo GATE_FAIL_drawer_close; exit 1; fi
-          test "$(wc -c < preview/explorer-dropdown.png)" -gt 12000
-          if cmp -s preview/explorer-main.png preview/explorer-dropdown.png; then echo GATE_FAIL_dropdown_equals_main; exit 1; fi
-          test "$(wc -c < preview/explorer-selected.png)" -gt 12000
-          if cmp -s preview/explorer-main.png preview/explorer-selected.png; then echo GATE_FAIL_select; exit 1; fi
-          test "$(wc -c < preview/explorer-folder.png)" -gt 12000
-          if cmp -s preview/explorer-selected.png preview/explorer-folder.png; then echo GATE_FAIL_folder_nav; exit 1; fi
-          test "$(wc -c < preview/explorer-scrolled.png)" -gt 12000
-          if cmp -s preview/explorer-folder.png preview/explorer-scrolled.png; then echo GATE_FAIL_scroll; exit 1; fi
-          if grep -q 'ANR in com.sascee6.bevyfullscreen' preview/logcat.txt; then echo GATE_FAIL_anr; exit 1; fi
-          wc -c delivery/arm64/bevy-fullscreen.apk delivery/x86_64/bevy-fullscreen.apk > preview/sizes.txt
+          if grep -q 'ANR in com.sascee6.bevyfullscreen' preview/logcat.txt; then echo LOGCAT_FAIL_anr; exit 1; fi
+          if grep -q 'Process: com.sascee6.bevyfullscreen' preview/logcat.txt; then echo LOGCAT_FAIL_crash; exit 1; fi
+          /usr/local/lib/android/sdk/platform-tools/adb shell pidof com.sascee6.bevyfullscreen
       - name: Pixel checks
-        if: github.event_name == 'workflow_dispatch'
         run: |
           python3 -m pip install --quiet pillow
           python3 - <<'PY'
           from PIL import Image
-          main = Image.open('preview/explorer-main.png').convert('RGB')
-          drop = Image.open('preview/explorer-dropdown.png').convert('RGB')
-          lab = Image.open('preview/laboratory.png').convert('RGB')
-          assert main.size == (1920, 1080), main.size
-          def frac(img, box, pred, step=2):
+          img = Image.open('preview/screen.png').convert('RGB')
+          assert img.size == (1920, 1080), img.size
+          def frac(box, color, step=4):
               x0, y0, x1, y1 = box
               hits = 0
               total = 0
               for x in range(x0, x1, step):
                   for y in range(y0, y1, step):
                       total += 1
-                      if pred(img.getpixel((x, y))):
+                      if img.getpixel((x, y)) == color:
                           hits += 1
               return hits / max(total, 1)
-          white = lambda p: p[0] >= 235 and p[1] >= 235 and p[2] >= 235
-          black = lambda p: p[0] < 30 and p[1] < 30 and p[2] < 30
-          def gray(lo, hi):
-              return lambda p: lo <= p[0] <= hi and abs(p[0] - p[1]) <= 6 and abs(p[1] - p[2]) <= 6
-          icon_blob = frac(main, (53, 135, 93, 181), white)
-          assert icon_blob < 0.10, f'icon area looks like a solid white square: {icon_blob}'
-          name_vis = frac(main, (53, 96, 260, 128), gray(110, 170))
-          assert name_vis > 0.008, f'NAME header not visible: {name_vis}'
-          size_vis = frac(main, (1740, 96, 1875, 128), gray(110, 170))
-          assert size_vis > 0.008, f'SIZE header not visible: {size_vis}'
-          sizes_col = frac(main, (1700, 135, 1875, 430), gray(130, 180))
-          assert sizes_col > 0.003, f'row sizes not visible: {sizes_col}'
-          pill_white = frac(main, (1791, 38, 1879, 76), white)
-          assert pill_white > 0.5, f'+New pill not white: {pill_white}'
-          pill_black = frac(main, (1800, 44, 1870, 70), black)
-          assert pill_black > 0.02, f'+New text not black: {pill_black}'
-          def white_columns(img, y0, y1):
-              cols = 0
-              for x in range(0, 1920, 4):
-                  hits = 0
-                  for y in range(y0, y1):
-                      if white(img.getpixel((x, y))):
-                          hits += 1
-                  if hits >= (y1 - y0) * 0.5:
-                      cols += 1
-              return cols / (1920 // 4)
-          bottom_cols = white_columns(main, 1064, 1078)
-          assert bottom_cols < 0.5, f'white bar at bottom: {bottom_cols}'
-          menu_fill = frac(drop, (1660, 90, 1900, 420), lambda p: p == (14, 14, 14))
-          assert menu_fill > 0.15, f'dropdown not visible: {menu_fill}'
-          sizes_below = frac(drop, (1700, 430, 1875, 700), gray(130, 180))
-          assert sizes_below > 0.003, f'sizes hidden by dropdown: {sizes_below}'
-          bar_main = frac(main, (40, 996, 1880, 1044), white)
-          assert bar_main > 0.012, f'bottom module bar missing: {bar_main}'
-          bar_lab = frac(lab, (40, 996, 1880, 1044), white)
-          assert bar_lab > 0.012, f'laboratory bottom bar missing: {bar_lab}'
-          draw = Image.open('preview/drawer.png').convert('RGB')
-          panel_bg = lambda p: 16 <= p[0] <= 22 and abs(p[0] - p[1]) <= 3 and abs(p[1] - p[2]) <= 3
-          drawer_fill = frac(draw, (60, 300, 600, 900), panel_bg)
-          assert drawer_fill > 0.85, f'drawer panel missing: {drawer_fill}'
-          drawer_pin = frac(draw, (620, 500, 635, 950), panel_bg)
-          assert drawer_pin > 0.85, f'drawer right edge short of 33.3 percent: {drawer_pin}'
-          drawer_edge = frac(draw, (645, 500, 700, 950), black)
-          assert drawer_edge > 0.9, f'drawer wider than 33.3 percent: {drawer_edge}'
-          drawer_tall = frac(draw, (60, 950, 600, 1060), panel_bg)
-          assert drawer_tall > 0.85, f'drawer not full height: {drawer_tall}'
-          print('PIXEL CHECKS OK', icon_blob, name_vis, size_vis, sizes_col, pill_white, pill_black, bottom_cols, menu_fill, sizes_below, bar_main, bar_lab, drawer_fill, drawer_pin, drawer_edge, drawer_tall)
+          panel = frac((10, 10, 630, 1070), (24, 24, 31))
+          background = frac((648, 10, 1910, 1070), (10, 10, 13))
+          assert panel > 0.98, f'panel color mismatch: {panel}'
+          assert background > 0.98, f'background color mismatch: {background}'
+          print('PIXEL CHECKS OK', panel, background)
           PY
       - name: Upload Preview
-        if: always() && github.event_name == 'workflow_dispatch'
+        if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: Preview
