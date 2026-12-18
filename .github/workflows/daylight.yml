@@ -174,15 +174,18 @@ jobs:
             prev="$cur"
             sleep 2
           done
-          test "$(wc -c < preview/screen.png)" -gt 12000
-          /usr/local/lib/android/sdk/platform-tools/adb shell pidof com.sascee6.bevyfullscreen
           for log_attempt in 1 2 3 4 5; do
-            if /usr/local/lib/android/sdk/platform-tools/adb logcat -d > preview/logcat.txt 2>/dev/null && [ -s preview/logcat.txt ]; then break; fi
+            if /usr/local/lib/android/sdk/platform-tools/adb logcat -d -b main,system,crash > preview/logcat.txt 2>/dev/null && [ -s preview/logcat.txt ]; then break; fi
             sleep 3
           done
+          /usr/local/lib/android/sdk/platform-tools/adb shell dumpsys activity activities > preview/activity.txt 2>/dev/null || true
+          /usr/local/lib/android/sdk/platform-tools/adb shell dumpsys window windows > preview/windows.txt 2>/dev/null || true
           test -s preview/logcat.txt
           if grep -q 'ANR in com.sascee6.bevyfullscreen' preview/logcat.txt; then echo LOGCAT_FAIL_anr; exit 1; fi
           if grep -q 'Process: com.sascee6.bevyfullscreen' preview/logcat.txt; then echo LOGCAT_FAIL_crash; exit 1; fi
+          if grep -q 'Fatal signal' preview/logcat.txt; then echo LOGCAT_FAIL_signal; exit 1; fi
+          if ! /usr/local/lib/android/sdk/platform-tools/adb shell pidof com.sascee6.bevyfullscreen; then echo APP_NOT_ALIVE; exit 1; fi
+          test "$(wc -c < preview/screen.png)" -gt 12000
           /usr/local/lib/android/sdk/platform-tools/adb shell pidof com.sascee6.bevyfullscreen
       - name: Pixel checks
         run: |
