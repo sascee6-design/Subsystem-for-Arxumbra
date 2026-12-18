@@ -205,21 +205,33 @@ jobs:
           from PIL import Image
           img = Image.open('preview/screen.png').convert('RGB')
           assert img.size == (1920, 1080), img.size
-          def frac(box, color, step=4):
+          def frac(box, color, step=4, skip=None):
               x0, y0, x1, y1 = box
               hits = 0
               total = 0
               for x in range(x0, x1, step):
                   for y in range(y0, y1, step):
+                      if skip is not None and skip[0] <= x < skip[2] and skip[1] <= y < skip[3]:
+                          continue
                       total += 1
                       if img.getpixel((x, y)) == color:
                           hits += 1
               return hits / max(total, 1)
-          panel = frac((10, 10, 630, 1070), (24, 24, 31))
+          panel = frac((10, 10, 630, 1070), (24, 24, 31), skip=(24, 24, 101, 100))
           background = frac((648, 10, 1910, 1070), (10, 10, 13))
+          bright = 0
+          icon_total = 0
+          for x in range(24, 101):
+              for y in range(24, 100):
+                  icon_total += 1
+                  r, g, b = img.getpixel((x, y))
+                  if r > 180 and g > 180 and b > 180:
+                      bright += 1
+          icon = bright / max(icon_total, 1)
           assert panel > 0.98, f'panel color mismatch: {panel}'
           assert background > 0.98, f'background color mismatch: {background}'
-          print('PIXEL CHECKS OK', panel, background)
+          assert icon > 0.02, f'flask icon missing: {icon}'
+          print('PIXEL CHECKS OK', panel, background, icon)
           PY
       - name: Upload Preview
         if: always()
@@ -244,7 +256,7 @@ jobs:
       - name: Build Linux
         run: |
           mkdir -p .cargo delivery
-          printf '[profile.release]\nopt-level = 3\nlto = "fat"\ncodegen-units = 1\nstrip = "none"\npanic = "abort"\n\n[build]\nrustflags = ["-C", "target-cpu=generic", "-Zlocation-detail=none", "-Zfmt-debug=none", "-Zshare-generics=yes", "-Clink-arg=-Wl,--gc-sections", "-Clink-arg=-Wl,--emit-relocs"]\n' > .cargo/config.toml
+          printf '[profile.release]\nopt-level = 3\nlto = "fat"\ncodegen-units = 1\nstrip = "none"\npanic = "abort"\n\n[build]\nrustflags = ["-C", "target-cpu=generic", "-Zlocation-detail=none", "-Zfmt-debug=none", "-Zshare-generics=yes", "-Clink-arg=-Wl,--gc-sections", "-Clink-arg=-Wl,--emit-relocs", "-Clink-arg=-Wl,-O3"]\n' > .cargo/config.toml
           cargo build --release
           BOLT="$(command -v llvm-bolt || true)"
           if [ -z "$BOLT" ]; then BOLT="$(ls /usr/lib/llvm-*/bin/llvm-bolt 2>/dev/null | head -n1 || true)"; fi
@@ -254,7 +266,10 @@ jobs:
             if [ -z "$BOLT" ]; then BOLT="$(ls /usr/lib/llvm-*/bin/llvm-bolt /usr/bin/llvm-bolt* 2>/dev/null | head -n1 || true)"; fi
           fi
           test -n "$BOLT"
-          "$BOLT" target/release/Subsystem-for-Arxumbra -o "$RUNNER_TEMP/bevy-bolt"
+          if ! "$BOLT" -reorder-blocks=ext-tsp -reorder-functions=cdsort -split-functions -split-all-cold -split-eh -icf=1 -jump-tables=move -peepholes=all -dyno-stats target/release/Subsystem-for-Arxumbra -o "$RUNNER_TEMP/bevy-bolt"; then
+            "$BOLT" -reorder-blocks=ext-tsp -reorder-functions=hfsort+ -split-functions -split-all-cold -split-eh -icf=1 -jump-tables=move -peepholes=all -dyno-stats target/release/Subsystem-for-Arxumbra -o "$RUNNER_TEMP/bevy-bolt"
+          fi
+          test -s "$RUNNER_TEMP/bevy-bolt"
           STRIP="$(command -v llvm-strip || true)"
           if [ -z "$STRIP" ]; then STRIP="$(ls /usr/lib/llvm-*/bin/llvm-strip 2>/dev/null | head -n1 || true)"; fi
           test -n "$STRIP"

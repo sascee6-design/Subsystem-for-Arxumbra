@@ -1,3 +1,5 @@
+mod icons;
+
 fn main() {
     Subsystem_for_Arxumbra::Bootstrap! {
         Subsystem_for_Arxumbra::World_initialization( "Home" ) {
@@ -16,9 +18,19 @@ fn main() {
                 C: 18181F
             },
 
+            Subsystem_for_Arxumbra::Sprite_initialization( "FlaskIcon" ) {
+                X: 24,
+                Y: 24,
+                W: 4,
+                H: 7,
+                C: E2E8F0,
+                I: icons::FLASK
+            },
+
             Subsystem_for_Arxumbra::World_spawning( "Home" ) {
                 Subsystem_for_Arxumbra::Sprite_spawning( "Background" ) {},
-                Subsystem_for_Arxumbra::Sprite_spawning( "Panel" ) {}
+                Subsystem_for_Arxumbra::Sprite_spawning( "Panel" ) {},
+                Subsystem_for_Arxumbra::Sprite_spawning( "FlaskIcon" ) {}
             }
         }
     };

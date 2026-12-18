@@ -3,7 +3,9 @@
 use bevy::prelude::*;
 use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode, WindowResized};
 
-#[repr(C)]
+mod icons;
+
+#[repr(C, align(16))]
 #[derive(Clone, Copy)]
 pub struct PackedRgb {
     pub r: f32,
@@ -11,7 +13,7 @@ pub struct PackedRgb {
     pub b: f32,
 }
 
-#[repr(C)]
+#[repr(C, align(16))]
 #[derive(Clone, Copy)]
 pub struct PercentageRect {
     pub x: f32,
@@ -20,10 +22,11 @@ pub struct PercentageRect {
     pub h_factor: f32,
 }
 
-#[repr(C)]
+#[repr(C, align(64))]
 #[derive(Clone, Copy)]
 pub struct SpriteBlueprint {
     pub name: &'static str,
+    pub icon: &'static [u8],
     pub rect: PercentageRect,
     pub color: PackedRgb,
 }
@@ -44,33 +47,34 @@ struct Rect(PercentageRect);
 
 #[inline(always)]
 const fn nibble(byte: u8) -> u16 {
-    match byte {
-        b'0'..=b'9' => (byte - b'0') as u16,
-        b'a'..=b'f' => (byte - b'a') as u16 + 10,
-        b'A'..=b'F' => (byte - b'A') as u16 + 10,
-        _ => 65535,
-    }
+    let digit = (byte >= b'0') && (byte <= b'9');
+    let upper = (byte >= b'A') && (byte <= b'F');
+    let lower = (byte >= b'a') && (byte <= b'f');
+    let value = (digit as u16) * (byte.wrapping_sub(b'0') as u16)
+        + (upper as u16) * (byte.wrapping_sub(b'A' - 10) as u16)
+        + (lower as u16) * (byte.wrapping_sub(b'a' - 10) as u16);
+    let valid = (digit || upper || lower) as u16;
+    value + (1 - valid) * 65535
 }
 
 #[inline(always)]
 pub const fn parse_rgb(src: &str) -> PackedRgb {
-    let bytes = src.as_bytes();
-    if bytes.len() != 6 {
-        return PackedRgb { r: 0.0, g: 0.0, b: 0.0 };
-    }
-    let n0 = nibble(bytes[0]);
-    let n1 = nibble(bytes[1]);
-    let n2 = nibble(bytes[2]);
-    let n3 = nibble(bytes[3]);
-    let n4 = nibble(bytes[4]);
-    let n5 = nibble(bytes[5]);
-    if (n0 | n1 | n2 | n3 | n4 | n5) > 15 {
-        return PackedRgb { r: 0.0, g: 0.0, b: 0.0 };
-    }
-    PackedRgb {
-        r: (((n0 << 4) | n1) as u8) as f32 / 255.0,
-        g: (((n2 << 4) | n3) as u8) as f32 / 255.0,
-        b: (((n4 << 4) | n5) as u8) as f32 / 255.0,
+    match src.as_bytes() {
+        [a, b, c, d, e, f] => {
+            let n0 = nibble(*a);
+            let n1 = nibble(*b);
+            let n2 = nibble(*c);
+            let n3 = nibble(*d);
+            let n4 = nibble(*e);
+            let n5 = nibble(*f);
+            let gate = (((n0 | n1 | n2 | n3 | n4 | n5) >> 4) == 0) as u8;
+            PackedRgb {
+                r: ((gate * ((((n0 << 4) | n1) & 255) as u8)) as f32) / 255.0,
+                g: ((gate * ((((n2 << 4) | n3) & 255) as u8)) as f32) / 255.0,
+                b: ((gate * ((((n4 << 4) | n5) & 255) as u8)) as f32) / 255.0,
+            }
+        }
+        _ => PackedRgb { r: 0.0, g: 0.0, b: 0.0 },
     }
 }
 
@@ -114,7 +118,12 @@ fn project(rect: PercentageRect, win_w: f32, win_h: f32) -> (f32, f32, f32, f32)
 }
 
 #[inline(always)]
-fn spawn_all(mut commands: Commands, scene: Res<Scene>, windows: Query<&Window, With<PrimaryWindow>>) {
+fn spawn_all(
+    mut commands: Commands,
+    scene: Res<Scene>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    mut images: ResMut<bevy::asset::Assets<bevy::image::Image>>,
+) {
     commands.spawn(Camera2d);
     windows.iter().for_each(|window| {
         scene.0.iter().for_each(|world| {
@@ -122,10 +131,24 @@ fn spawn_all(mut commands: Commands, scene: Res<Scene>, windows: Query<&Window, 
                 (|(wx, wy, sw, sh): (f32, f32, f32, f32)| {
                     commands.spawn((
                         Sprite {
-                            image: Handle::Uuid(
-                                bevy::asset::AssetId::<bevy::image::Image>::DEFAULT_UUID,
-                                core::marker::PhantomData,
-                            ),
+                            image: if world.sprites[i].icon.is_empty() {
+                                Handle::Uuid(
+                                    bevy::asset::AssetId::<bevy::image::Image>::DEFAULT_UUID,
+                                    core::marker::PhantomData,
+                                )
+                            } else {
+                                images.add(bevy::image::Image::new(
+                                    bevy::render::render_resource::Extent3d {
+                                        width: 64,
+                                        height: 64,
+                                        depth_or_array_layers: 1,
+                                    },
+                                    bevy::render::render_resource::TextureDimension::D2,
+                                    world.sprites[i].icon.to_vec(),
+                                    bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
+                                    bevy::asset::RenderAssetUsages::RENDER_WORLD,
+                                ))
+                            },
                             texture_atlas: None,
                             color: Color::srgb(
                                 world.sprites[i].color.r,
@@ -271,6 +294,24 @@ macro_rules! Bootstrap {
             ($($checks)* const _: () = assert!((($w as f32) >= 0.0) && (($w as f32) <= 100.0) && (($h as f32) >= 0.0) && (($h as f32) <= 100.0));)
             ($($inits)* $crate::SpriteBlueprint {
                 name: $sname,
+                icon: &[],
+                rect: $crate::PercentageRect {
+                    x: ($x as f32),
+                    y: ($y as f32),
+                    w_factor: ($w as f32) * 0.01,
+                    h_factor: ($h as f32) * 0.01,
+                },
+                color: $crate::parse_rgb(stringify!($color)),
+            },)
+            ($($spawns)*)
+            ($($body)*) }
+    };
+    (@world ($($worlds:tt)*) ($($rest:tt)*) ($init_name:literal) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) (Subsystem_for_Arxumbra::Sprite_initialization($sname:literal) { X: $x:expr, Y: $y:expr, W: $w:expr, H: $h:expr, C: $color:tt, I: $icon:expr $(,)? } $($body:tt)*)) => {
+        $crate::Bootstrap! { @world ($($worlds)*) ($($rest)*) ($init_name)
+            ($($checks)* const _: () = assert!((($w as f32) >= 0.0) && (($w as f32) <= 100.0) && (($h as f32) >= 0.0) && (($h as f32) <= 100.0));)
+            ($($inits)* $crate::SpriteBlueprint {
+                name: $sname,
+                icon: $icon,
                 rect: $crate::PercentageRect {
                     x: ($x as f32),
                     y: ($y as f32),
@@ -322,9 +363,19 @@ pub fn main() {
                 C: 18181F
             },
 
+            Subsystem_for_Arxumbra::Sprite_initialization( "FlaskIcon" ) {
+                X: 24,
+                Y: 24,
+                W: 4,
+                H: 7,
+                C: E2E8F0,
+                I: icons::FLASK
+            },
+
             Subsystem_for_Arxumbra::World_spawning( "Home" ) {
                 Subsystem_for_Arxumbra::Sprite_spawning( "Background" ) {},
-                Subsystem_for_Arxumbra::Sprite_spawning( "Panel" ) {}
+                Subsystem_for_Arxumbra::Sprite_spawning( "Panel" ) {},
+                Subsystem_for_Arxumbra::Sprite_spawning( "FlaskIcon" ) {}
             }
         }
     };
