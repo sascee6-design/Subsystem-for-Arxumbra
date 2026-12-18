@@ -1,8 +1,8 @@
 fn main() {
-    Subsystem_for_Arxumbra::api::bootstrap(r#"Subsystem-for-Arxumbra::Bootstrap() {
-Subsystem-for-Arxumbra::World-initialization( 'Home' ) {
+    Subsystem_for_Arxumbra::Bootstrap! {
+Subsystem_for_Arxumbra::World_initialization( "Home" ) {
 
-    Subsystem-for-Arxumbra::Sprite-initialization( 'Background' ) {
+    Subsystem_for_Arxumbra::Sprite_initialization( "Background" ) {
 
         X: 0,
         Y: 0,
@@ -11,15 +11,11 @@ Subsystem-for-Arxumbra::World-initialization( 'Home' ) {
        C: RRGGBB
     },
 
-Subsystem-for-Arxumbra::World-spawning( 'Home') {
+Subsystem_for_Arxumbra::World_spawning( "Home") {
 
-Subsystem-for-Arxumbra::Sprite-spawning( 'Background' ) {
+Subsystem_for_Arxumbra::Sprite_spawning( "Background" ) {
 
 }}
 }
-},
-
 };
-
-);"#);
 }

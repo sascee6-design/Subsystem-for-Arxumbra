@@ -134,6 +134,13 @@ fn lex(src: &str) -> Vec<String> {
             }
             out.push(src[i + 1..j].to_string());
             i = (j + 1).min(bytes.len());
+        } else if c == b'"' {
+            let mut j = i + 1;
+            while j < bytes.len() && bytes[j] != b'"' {
+                j += 1;
+            }
+            out.push(src[i + 1..j].to_string());
+            i = (j + 1).min(bytes.len());
         } else if b"(){},;".contains(&c) {
             out.push((c as char).to_string());
             i += 1;
@@ -202,7 +209,7 @@ impl Parser {
     fn stmts(&mut self, scene: &mut Scene, world: &str) {
         while self.i < self.t.len() && self.peek() != "}" {
             match self.peek() {
-                "World-initialization" | "World-spawning" => {
+                "World_initialization" | "World_spawning" => {
                     self.bump();
                     self.eat("(");
                     let name = self.bump();
@@ -212,7 +219,7 @@ impl Parser {
                     }
                     self.eat(",");
                 }
-                "Sprite-initialization" => {
+                "Sprite_initialization" => {
                     self.bump();
                     self.eat("(");
                     let sprite = self.bump();
@@ -223,7 +230,7 @@ impl Parser {
                         scene.protos.push((world.to_string(), sprite, props));
                     }
                 }
-                "Sprite-spawning" => {
+                "Sprite_spawning" => {
                     self.bump();
                     self.eat("(");
                     let sprite = self.bump();
@@ -265,6 +272,13 @@ fn parse(src: &str) -> Scene {
         }
     }
     scene
+}
+
+#[macro_export]
+macro_rules! Bootstrap {
+    ($($tokens:tt)*) => {
+        $crate::api::bootstrap(stringify!($($tokens)*))
+    };
 }
 
 pub fn bootstrap(src: &str) {
