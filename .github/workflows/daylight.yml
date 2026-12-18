@@ -180,7 +180,7 @@ jobs:
               ok = False
           raise SystemExit(0 if ok else 1)
           PYPROBE
-          for attempt in $(seq 1 90); do
+          for attempt in $(seq 1 240); do
             /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/screen.png || true
             if [ "$(wc -c < preview/screen.png)" -gt 5000 ] && python3 "$RUNNER_TEMP/probe.py"; then break; fi
             sleep 2
