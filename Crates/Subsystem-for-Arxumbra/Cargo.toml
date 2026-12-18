@@ -10,13 +10,30 @@ name = "Subsystem_for_Arxumbra"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-bevy = { git = "https://github.com/bevyengine/bevy.git", rev = "a0577b5c6a7b208719dd761c5c6a7a539e472a97", default-features = false, features = [
-    "std", "async_executor", "multi_threaded", "default_font",
-    "bevy_log", "bevy_winit", "bevy_input_focus", "bevy_ui_render",
+bevy = { git = "https://github.com/bevyengine/bevy.git", rev = "2dd36e64b87b39adcb0282fd1cac282c1588819d", default-features = false, features = [
+    "std",
+    "async_executor",
+    "multi_threaded",
+    "bevy_asset",
+    "bevy_camera",
+    "bevy_core_pipeline",
+    "bevy_image",
+    "bevy_mesh",
+    "bevy_render",
+    "bevy_sprite",
+    "bevy_sprite_render",
+    "bevy_window",
+    "bevy_winit",
 ] }
 
 [target.'cfg(target_os = "android")'.dependencies]
-bevy = { git = "https://github.com/bevyengine/bevy.git", rev = "a0577b5c6a7b208719dd761c5c6a7a539e472a97", default-features = false, features = ["android-native-activity"] }
+bevy = { git = "https://github.com/bevyengine/bevy.git", rev = "2dd36e64b87b39adcb0282fd1cac282c1588819d", default-features = false, features = ["android-native-activity"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-bevy = { git = "https://github.com/bevyengine/bevy.git", rev = "a0577b5c6a7b208719dd761c5c6a7a539e472a97", default-features = false, features = ["x11"] }
+bevy = { git = "https://github.com/bevyengine/bevy.git", rev = "2dd36e64b87b39adcb0282fd1cac282c1588819d", default-features = false, features = ["x11"] }
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
