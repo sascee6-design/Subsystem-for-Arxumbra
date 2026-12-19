@@ -190,7 +190,7 @@ jobs:
           debug-assertions = false
           overflow-checks = false
           incremental = false
-          panic = "abort"
+          panic = "immediate-abort"
 
           [build]
           rustflags = [
@@ -200,7 +200,6 @@ jobs:
 
           [unstable]
           build-std = ["std", "panic_abort"]
-          build-std-features = ["panic_immediate_abort"]
           EOFCARGO
       - name: Check all targets
         run: |
@@ -212,7 +211,7 @@ jobs:
           import sys
           from pathlib import Path
           lines = Path(sys.argv[1]).read_text(errors='replace').splitlines()
-          selected = [line for line in lines if any(word in line.lower() for word in ('error', 'warning', 'failed', 'panicked', 'could not compile', 'undefined', 'mismatch', 'not found')) and 'downloaded' not in line.lower()]
+          selected = [line for line in lines if (line.startswith(('error', 'warning')) or ': error' in line or ': warning' in line or any(word in line.lower() for word in ('failed', 'panicked', 'undefined', 'mismatch', 'not found'))) and 'downloaded' not in line.lower()]
           if not selected:
               selected = lines[-40:]
           for line in selected[-100:]:
@@ -271,7 +270,7 @@ jobs:
           CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/27.3.13750724 \
           CARGO_APK_RELEASE_KEYSTORE="$RUNNER_TEMP/bevy-release.p12" \
           CARGO_APK_RELEASE_KEYSTORE_PASSWORD='${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' \
-          CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=/opt/llvm-upstream/bin/clang cargo -Z build-std=std,panic_abort -Z build-std-features=panic_immediate_abort apk2 build --release --target aarch64-linux-android --lib
+          CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=/opt/llvm-upstream/bin/clang cargo -Z build-std=std,panic_abort apk2 build --release --target aarch64-linux-android --lib
           APK="$PWD/target/release/apk/Android-Subsystem-for-Arxumbra.apk"
           test -s "$APK"
           stat -c '%n %s bytes' "$APK"
@@ -284,7 +283,7 @@ jobs:
           CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/27.3.13750724 \
           CARGO_APK_RELEASE_KEYSTORE="$RUNNER_TEMP/bevy-release.p12" \
           CARGO_APK_RELEASE_KEYSTORE_PASSWORD='${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' \
-          CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER=/opt/llvm-upstream/bin/clang cargo -Z build-std=std,panic_abort -Z build-std-features=panic_immediate_abort apk2 build --release --target x86_64-linux-android --lib
+          CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER=/opt/llvm-upstream/bin/clang cargo -Z build-std=std,panic_abort apk2 build --release --target x86_64-linux-android --lib
           APK="$PWD/target/release/apk/Android-Subsystem-for-Arxumbra.apk"
           test -s "$APK"
           stat -c '%n %s bytes' "$APK"
@@ -589,7 +588,7 @@ jobs:
           debug-assertions = false
           overflow-checks = false
           incremental = false
-          panic = "abort"
+          panic = "immediate-abort"
 
           [build]
           rustflags = [
@@ -607,7 +606,6 @@ jobs:
 
           [unstable]
           build-std = ["std", "panic_abort"]
-          build-std-features = ["panic_immediate_abort"]
           EOFCARGO
       - name: Probe compiler-rt and no-unwind support
         run: |
@@ -624,7 +622,7 @@ jobs:
         run: |
           export PATH="/opt/llvm-upstream/bin:$PATH"
           mkdir -p delivery
-          if CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/opt/llvm-upstream/bin/clang cargo -Z build-std=std,panic_abort -Z build-std-features=panic_immediate_abort build --release --message-format short > "$RUNNER_TEMP/linux-build.log" 2>&1; then
+          if CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/opt/llvm-upstream/bin/clang cargo -Z build-std=std,panic_abort build --release --message-format short > "$RUNNER_TEMP/linux-build.log" 2>&1; then
             tail -n 80 "$RUNNER_TEMP/linux-build.log"
           else
             status=$?
@@ -632,7 +630,7 @@ jobs:
           import sys
           from pathlib import Path
           lines = Path(sys.argv[1]).read_text(errors='replace').splitlines()
-          selected = [line for line in lines if any(word in line.lower() for word in ('error', 'warning', 'failed', 'panicked', 'could not compile', 'undefined', 'mismatch', 'not found')) and 'downloaded' not in line.lower()]
+          selected = [line for line in lines if (line.startswith(('error', 'warning')) or ': error' in line or ': warning' in line or any(word in line.lower() for word in ('failed', 'panicked', 'undefined', 'mismatch', 'not found'))) and 'downloaded' not in line.lower()]
           if not selected:
               selected = lines[-40:]
           for line in selected[-100:]:
