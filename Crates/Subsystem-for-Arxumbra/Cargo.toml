@@ -1,12 +1,12 @@
 [package]
-name = "subsystem-for-arxumbra"
+name = "Subsystem-for-Arxumbra"
 version = "0.1.0"
 edition = "2024"
 publish = false
 autobins = false
 
 [lib]
-name = "subsystem_for_arxumbra"
+name = "Subsystem_for_Arxumbra"
 crate-type = ["rlib"]
 
 [dependencies]
