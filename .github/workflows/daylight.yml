@@ -25,7 +25,7 @@ jobs:
           timeout 300 bash -c 'until [ "$(/usr/local/lib/android/sdk/platform-tools/adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
   build:
     runs-on: ubuntu-26.04
-    timeout-minutes: 180
+    timeout-minutes: 480
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       - name: Check repository invariants
@@ -41,58 +41,32 @@ jobs:
           if grep -q '^\[profile\.' Cargo.toml; then exit 1; fi
           if grep -q 'wgpu-types' Cargo.toml; then exit 1; fi
           if grep -R -q 'wgpu-types' --include='*.rs' src; then exit 1; fi
-      - name: Install pinned nightly Rust and Android target
+      - name: Install pinned nightly Rust, Android target, and LLVM
         run: |
           rustup toolchain install nightly-2026-12-10 --profile minimal --target aarch64-linux-android --target x86_64-linux-android
+          rustup component add rust-src --toolchain nightly-2026-12-10-x86_64-unknown-linux-gnu
           rustup default nightly-2026-12-10
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang lld llvm
+          sudo apt-get install -y --no-install-recommends libclang-rt-19-dev || sudo apt-get install -y --no-install-recommends libclang-rt-dev
           rustc --version
-      - name: Install Wayland headers
-        run: sudo apt-get update && sudo apt-get install -y libwayland-dev
+          clang --version
+          ld.lld --version
+      - name: Install graphics headers
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-0 libudev-dev libvulkan1 libwayland-dev
       - name: Check all targets
-        run: cargo check --all-targets
-      - name: Install APK packager
-        run: cargo install cargo-apk2 --version 1.6.0 --locked
-      - name: Configure Android manifest metadata
         run: |
-          cat >> Cargo.toml <<'EOF'
-          [package.metadata.android]
-          package = "com.sascee6.bevyfullscreen"
-          apk_name = "bevy-fullscreen"
-
-          [[package.metadata.android.uses_permission]]
-          name = "android.permission.MANAGE_EXTERNAL_STORAGE"
-
-          [package.metadata.android.sdk]
-          min_sdk_version = 24
-          target_sdk_version = 37
-
-          [package.metadata.android.application]
-          label = "Bevy Fullscreen"
-          theme = "@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
-          has_code = false
-
-          [[package.metadata.android.application.activity]]
-          name = "android.app.NativeActivity"
-          config_changes = "orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize|density|uiMode|keyboard|navigation|layoutDirection|locale"
-
-          [[package.metadata.android.application.activity.meta_data]]
-          name = "android.app.lib_name"
-          value = "Subsystem_for_Arxumbra"
-
-          [[package.metadata.android.application.activity.intent_filter]]
-          actions = ["android.intent.action.MAIN"]
-          categories = ["android.intent.category.LAUNCHER"]
-          EOF
+          CC=clang CXX=clang++ AR=llvm-ar RANLIB=llvm-ranlib STRIP=llvm-strip OBJCOPY=llvm-objcopy CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=clang cargo check --all-targets
+      - name: Install APK packager
+        run: |
+          CC=clang CXX=clang++ AR=llvm-ar RANLIB=llvm-ranlib STRIP=llvm-strip OBJCOPY=llvm-objcopy CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=clang cargo install cargo-apk2 --version 1.6.0 --locked
       - name: Restore permanent signing key
         run: |
           umask 077
           printf '%s' '${{ secrets.ANDROID_KEYSTORE_BASE64 }}' | base64 --decode > "$RUNNER_TEMP/bevy-release.p12"
       - name: Compile, package and sign release APK
         run: |
-          mkdir -p .cargo Crates/Subsystem-for-Arxumbra/.cargo
-          printf '[profile.release]\nopt-level = 3\nlto = "fat"\ncodegen-units = 1\nstrip = "symbols"\ndebug = false\ndebug-assertions = false\nincremental = false\npanic = "abort"\n\n[build]\nrustflags = ["-C", "target-cpu=generic", "-Zlocation-detail=none", "-Zfmt-debug=none", "-Zshare-generics=yes"]\n' > .cargo/config.toml
-          cp .cargo/config.toml Crates/Subsystem-for-Arxumbra/.cargo/config.toml
-          ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/27.3.13750724 \
+          CC=clang CXX=clang++ AR=llvm-ar RANLIB=llvm-ranlib STRIP=llvm-strip OBJCOPY=llvm-objcopy ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/27.3.13750724 \
           CARGO_APK_RELEASE_KEYSTORE="$RUNNER_TEMP/bevy-release.p12" \
           CARGO_APK_RELEASE_KEYSTORE_PASSWORD='${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' \
           cargo apk2 build --release --target aarch64-linux-android --lib
@@ -104,7 +78,7 @@ jobs:
           cp target/release/apk/bevy-fullscreen.apk delivery/arm64/
       - name: Compile and sign Android x86_64 APK
         run: |
-          ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/27.3.13750724 \
+          CC=clang CXX=clang++ AR=llvm-ar RANLIB=llvm-ranlib STRIP=llvm-strip OBJCOPY=llvm-objcopy ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/27.3.13750724 \
           CARGO_APK_RELEASE_KEYSTORE="$RUNNER_TEMP/bevy-release.p12" \
           CARGO_APK_RELEASE_KEYSTORE_PASSWORD='${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' \
           cargo apk2 build --release --target x86_64-linux-android --lib
@@ -259,37 +233,41 @@ jobs:
           retention-days: 30
   linux:
     runs-on: ubuntu-26.04
-    timeout-minutes: 120
+    timeout-minutes: 480
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-      - name: Install Linux dependencies and Rust
+      - name: Install Linux dependencies, Rust, and LLVM
         run: |
           sudo apt-get update
-          sudo apt-get install -y libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-0 libudev-dev libvulkan1 libwayland-dev
+          sudo apt-get install -y --no-install-recommends libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-0 libudev-dev libvulkan1 libwayland-dev
           rustup toolchain install nightly-2026-12-10 --profile minimal
+          rustup component add rust-src --toolchain nightly-2026-12-10-x86_64-unknown-linux-gnu
           rustup default nightly-2026-12-10
+          sudo apt-get install -y --no-install-recommends clang lld llvm
+          sudo apt-get install -y --no-install-recommends libclang-rt-19-dev || sudo apt-get install -y --no-install-recommends libclang-rt-dev
+          sudo apt-get install -y --no-install-recommends bolt-21 || sudo apt-get install -y --no-install-recommends bolt-20 || sudo apt-get install -y --no-install-recommends bolt-19 || sudo apt-get install -y --no-install-recommends bolt-18
+          rustc --version
+          clang --version
+          ld.lld --version
+      - name: Probe compiler-rt and no-unwind support
+        run: |
+          RUNTIME="$(clang -print-file-name=libclang_rt.builtins-x86_64.a)"
+          if [ ! -f "$RUNTIME" ]; then RUNTIME="$(clang -print-file-name=libclang_rt.builtins.a)"; fi
+          test -f "$RUNTIME"
+          printf 'int main(void){return 0;}' | CC=clang CXX=clang++ AR=llvm-ar RANLIB=llvm-ranlib STRIP=llvm-strip OBJCOPY=llvm-objcopy clang -x c - -fuse-ld=lld -fno-unwind-tables -fno-asynchronous-unwind-tables -Wl,--no-undefined -o "$RUNNER_TEMP/llvm-probe"
+          printf 'void probe(void){}' | CC=clang CXX=clang++ AR=llvm-ar RANLIB=llvm-ranlib STRIP=llvm-strip OBJCOPY=llvm-objcopy clang -x c - -shared -fuse-ld=lld -Wl,--no-undefined -o "$RUNNER_TEMP/llvm-shared-probe"
+          test -s "$RUNNER_TEMP/llvm-probe"
+          test -s "$RUNNER_TEMP/llvm-shared-probe"
       - name: Build Linux
         run: |
-          mkdir -p .cargo delivery
-          printf '[profile.release]\nopt-level = 3\nlto = "fat"\ncodegen-units = 1\nstrip = "none"\npanic = "abort"\n\n[build]\nrustflags = ["-C", "target-cpu=generic", "-Zlocation-detail=none", "-Zfmt-debug=none", "-Zshare-generics=yes", "-Clink-arg=-Wl,--gc-sections", "-Clink-arg=-Wl,--emit-relocs", "-Clink-arg=-Wl,-O3", "-Clink-arg=-Wl,--icf=all"]\n' > .cargo/config.toml
-          if ! printf 'int main(void){return 0;}' | cc -x c - -Wl,--icf=all -o "$RUNNER_TEMP/icf-probe" 2>/dev/null; then
-            sed -i 's/, "-Clink-arg=-Wl,--icf=all"//' .cargo/config.toml
-          fi
-          cargo build --release
+          mkdir -p delivery
+          CC=clang CXX=clang++ AR=llvm-ar RANLIB=llvm-ranlib STRIP=llvm-strip OBJCOPY=llvm-objcopy CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=clang cargo build --release
           BOLT="$(command -v llvm-bolt || true)"
           if [ -z "$BOLT" ]; then BOLT="$(ls /usr/lib/llvm-*/bin/llvm-bolt 2>/dev/null | head -n1 || true)"; fi
-          if [ -z "$BOLT" ]; then
-            sudo apt-get install -y bolt-21 || sudo apt-get install -y bolt-20 || sudo apt-get install -y bolt-19 || sudo apt-get install -y bolt-18 || true
-            BOLT="$(command -v llvm-bolt || true)"
-            if [ -z "$BOLT" ]; then BOLT="$(ls /usr/lib/llvm-*/bin/llvm-bolt /usr/bin/llvm-bolt* 2>/dev/null | head -n1 || true)"; fi
-          fi
           test -n "$BOLT"
           "$BOLT" -reorder-blocks=ext-tsp -reorder-functions=hfsort+ -split-functions -split-all-cold -split-eh -icf=1 -jump-tables=move -peepholes=all -dyno-stats target/release/Subsystem-for-Arxumbra -o "$RUNNER_TEMP/bevy-bolt"
           test -s "$RUNNER_TEMP/bevy-bolt"
-          STRIP="$(command -v llvm-strip || true)"
-          if [ -z "$STRIP" ]; then STRIP="$(ls /usr/lib/llvm-*/bin/llvm-strip 2>/dev/null | head -n1 || true)"; fi
-          test -n "$STRIP"
-          "$STRIP" --strip-all "$RUNNER_TEMP/bevy-bolt"
+          llvm-strip --strip-all "$RUNNER_TEMP/bevy-bolt"
           cp "$RUNNER_TEMP/bevy-bolt" delivery/Subsystem-for-Arxumbra
           cp Cargo.lock delivery/
           (cd delivery && sha256sum Subsystem-for-Arxumbra Cargo.lock > SHA256SUMS)

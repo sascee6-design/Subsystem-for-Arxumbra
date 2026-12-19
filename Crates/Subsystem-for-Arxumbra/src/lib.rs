@@ -2,6 +2,7 @@
 
 pub use bevy;
 pub use bevy::prelude::bevy_main;
+pub use mimalloc::MiMalloc;
 pub mod glyphs;
 
 use bevy::asset::{AssetId, RenderAssetUsages};
@@ -80,46 +81,55 @@ struct PointerState {
 }
 
 #[inline(always)]
+const fn digit(byte: u8) -> bool {
+    byte >= b'0' && byte <= b'9'
+}
+
+#[inline(always)]
+const fn upper(byte: u8) -> bool {
+    byte >= b'A' && byte <= b'F'
+}
+
+#[inline(always)]
+const fn lower(byte: u8) -> bool {
+    byte >= b'a' && byte <= b'f'
+}
+
+#[inline(always)]
 const fn nibble(byte: u8) -> u16 {
-    let digit = (byte >= b'0') && (byte <= b'9');
-    let upper = (byte >= b'A') && (byte <= b'F');
-    let lower = (byte >= b'a') && (byte <= b'f');
-    let value = (digit as u16) * (byte.wrapping_sub(b'0') as u16)
-        + (upper as u16) * (byte.wrapping_sub(b'A' - 10) as u16)
-        + (lower as u16) * (byte.wrapping_sub(b'a' - 10) as u16);
-    let valid = (digit || upper || lower) as u16;
-    value + (1 - valid) * 65535
+    (digit(byte) as u16) * (byte.wrapping_sub(b'0') as u16)
+        + (upper(byte) as u16) * (byte.wrapping_sub(b'A' - 10) as u16)
+        + (lower(byte) as u16) * (byte.wrapping_sub(b'a' - 10) as u16)
+        + (1 - (digit(byte) || upper(byte) || lower(byte)) as u16) * 65535
+}
+
+#[inline(always)]
+const fn rgb_gate(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8) -> u8 {
+    (((nibble(a) | nibble(b) | nibble(c) | nibble(d) | nibble(e) | nibble(f)) >> 4) == 0) as u8
+}
+
+#[inline(always)]
+const fn rgb_byte(high: u8, low: u8) -> u8 {
+    (((nibble(high) << 4) | nibble(low)) & 255) as u8
 }
 
 #[inline(always)]
 pub const fn parse_rgb(src: &str) -> PackedRgb {
     match src.as_bytes() {
-        [a, b, c, d, e, f] => {
-            let n0 = nibble(*a);
-            let n1 = nibble(*b);
-            let n2 = nibble(*c);
-            let n3 = nibble(*d);
-            let n4 = nibble(*e);
-            let n5 = nibble(*f);
-            let gate = (((n0 | n1 | n2 | n3 | n4 | n5) >> 4) == 0) as u8;
-            PackedRgb {
-                r: ((gate * ((((n0 << 4) | n1) & 255) as u8)) as f32) / 255.0,
-                g: ((gate * ((((n2 << 4) | n3) & 255) as u8)) as f32) / 255.0,
-                b: ((gate * ((((n4 << 4) | n5) & 255) as u8)) as f32) / 255.0,
-            }
-        }
+        [a, b, c, d, e, f] => PackedRgb {
+            r: ((rgb_gate(*a, *b, *c, *d, *e, *f) * rgb_byte(*a, *b)) as f32) / 255.0,
+            g: ((rgb_gate(*a, *b, *c, *d, *e, *f) * rgb_byte(*c, *d)) as f32) / 255.0,
+            b: ((rgb_gate(*a, *b, *c, *d, *e, *f) * rgb_byte(*e, *f)) as f32) / 255.0,
+        },
         _ => PackedRgb { r: 0.0, g: 0.0, b: 0.0 },
     }
 }
 
 #[inline(always)]
-pub const fn str_eq(a: &str, b: &str) -> bool {
-    let x = a.as_bytes();
-    let y = b.as_bytes();
+const fn str_eq_inner(x: &[u8], y: &[u8], mut i: usize) -> bool {
     if x.len() != y.len() {
         return false;
     }
-    let mut i = 0;
     while i < x.len() {
         if x[i] != y[i] {
             return false;
@@ -130,8 +140,12 @@ pub const fn str_eq(a: &str, b: &str) -> bool {
 }
 
 #[inline(always)]
-pub const fn index_of(table: &[SpriteBlueprint], name: &str) -> usize {
-    let mut i = 0;
+pub const fn str_eq(a: &str, b: &str) -> bool {
+    str_eq_inner(a.as_bytes(), b.as_bytes(), 0)
+}
+
+#[inline(always)]
+const fn index_of_inner(table: &[SpriteBlueprint], name: &str, mut i: usize) -> usize {
     while i < table.len() {
         if str_eq(table[i].name, name) {
             return i;
@@ -139,6 +153,11 @@ pub const fn index_of(table: &[SpriteBlueprint], name: &str) -> usize {
         i += 1;
     }
     panic!("dsl: unknown sprite")
+}
+
+#[inline(always)]
+pub const fn index_of(table: &[SpriteBlueprint], name: &str) -> usize {
+    index_of_inner(table, name, 0)
 }
 
 #[inline(always)]
@@ -353,7 +372,6 @@ fn winit_settings() -> bevy::winit::WinitSettings {
 pub fn run(worlds: &'static [WorldDesc]) {
     App::new()
         .add_plugins((
-            bevy::app::PanicHandlerPlugin,
             bevy::app::TaskPoolPlugin {
                 task_pool_options: bevy::app::TaskPoolOptions {
                     min_total_threads: 1,
@@ -468,6 +486,8 @@ macro_rules! Bootstrap {
         $crate::parse_rgb(stringify!($color))
     };
     (@done ($($worlds:tt)*)) => {
+        #[global_allocator]
+        static ALLOCATOR: $crate::MiMalloc = $crate::MiMalloc;
         static WORLDS: &[$crate::WorldDesc] = &[$($worlds)*];
         #[cfg(target_os = "android")]
         use $crate::bevy;

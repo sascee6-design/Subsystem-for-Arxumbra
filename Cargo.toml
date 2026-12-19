@@ -16,3 +16,31 @@ path = "src/main.rs"
 
 [dependencies]
 Subsystem-for-Arxumbra = { path = "Crates/Subsystem-for-Arxumbra" }
+
+[package.metadata.android]
+package = "com.sascee6.bevyfullscreen"
+apk_name = "bevy-fullscreen"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.MANAGE_EXTERNAL_STORAGE"
+
+[package.metadata.android.sdk]
+min_sdk_version = 24
+target_sdk_version = 37
+
+[package.metadata.android.application]
+label = "Bevy Fullscreen"
+theme = "@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+has_code = false
+
+[[package.metadata.android.application.activity]]
+name = "android.app.NativeActivity"
+config_changes = "orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize|density|uiMode|keyboard|navigation|layoutDirection|locale"
+
+[[package.metadata.android.application.activity.meta_data]]
+name = "android.app.lib_name"
+value = "Subsystem_for_Arxumbra"
+
+[[package.metadata.android.application.activity.intent_filter]]
+actions = ["android.intent.action.MAIN"]
+categories = ["android.intent.category.LAUNCHER"]
