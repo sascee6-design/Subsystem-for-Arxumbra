@@ -1,6 +1,7 @@
 const FLASK_BUFFER: [u8; 16384] = rasterize_flask();
 
 pub const FLASK: &[u8] = &FLASK_BUFFER;
+pub use FLASK as flask;
 
 #[inline(always)]
 const fn max32(a: f32, b: f32) -> f32 {

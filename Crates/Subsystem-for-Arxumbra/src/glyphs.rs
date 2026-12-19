@@ -189,6 +189,7 @@ pub const CYRILLIC_TABLE: [[u8; 7]; 81] = [
     [0x0A, 0x00, 0x0E, 0x11, 0x1F, 0x10, 0x0E],
 ];
 
+#[inline(always)]
 pub const fn glyph(codepoint: u32) -> [u8; 7] {
     if codepoint >= 0x20 && codepoint <= 0x7E {
         return ASCII_TABLE[(codepoint - 0x20) as usize];
@@ -211,6 +212,7 @@ pub struct GlyphRaster {
 }
 
 impl GlyphRaster {
+    #[inline(always)]
     pub const fn new(text: &str, data: &'static [u8]) -> Self {
         Self {
             width: text_width(text),
@@ -219,11 +221,9 @@ impl GlyphRaster {
         }
     }
 
-    pub const fn len(&self) -> usize {
-        self.data.len()
-    }
 }
 
+#[inline(always)]
 const fn codepoint(bytes: &[u8], index: &mut usize) -> u32 {
     if bytes[*index] < 0x80 {
         *index += 1;
@@ -249,6 +249,7 @@ const fn codepoint(bytes: &[u8], index: &mut usize) -> u32 {
     }
 }
 
+#[inline(always)]
 const fn char_count_inner(bytes: &[u8], mut index: usize, mut count: usize) -> usize {
     while index < bytes.len() {
         codepoint(bytes, &mut index);
@@ -257,10 +258,12 @@ const fn char_count_inner(bytes: &[u8], mut index: usize, mut count: usize) -> u
     count
 }
 
+#[inline(always)]
 const fn char_count(text: &str) -> usize {
     char_count_inner(text.as_bytes(), 0, 0)
 }
 
+#[inline(always)]
 pub const fn text_width(text: &str) -> u32 {
     if char_count(text) == 0 {
         GLYPH_ADVANCE as u32
@@ -269,10 +272,12 @@ pub const fn text_width(text: &str) -> u32 {
     }
 }
 
+#[inline(always)]
 pub const fn rasterized_len(text: &str) -> usize {
     text_width(text) as usize * GLYPH_HEIGHT * 4
 }
 
+#[inline(always)]
 const fn rasterize_rows<const N: usize>(
     text: &str,
     mut data: [u8; N],
@@ -297,6 +302,7 @@ const fn rasterize_rows<const N: usize>(
     data
 }
 
+#[inline(always)]
 const fn rasterize_fixed_inner<const N: usize>(
     text: &str,
     mut data: [u8; N],
@@ -317,19 +323,13 @@ const fn rasterize_fixed_inner<const N: usize>(
     data
 }
 
+#[inline(always)]
 pub const fn rasterize_fixed<const N: usize>(text: &str) -> [u8; N] {
     assert!(N == rasterized_len(text));
     rasterize_fixed_inner::<N>(text, [0; N], 0, 0)
 }
 
-pub const fn dimensions(text: &str) -> (u32, u32) {
-    (text_width(text), GLYPH_HEIGHT as u32)
-}
-
-pub fn sprite_size(text: &str) -> (f32, f32) {
-    (|(width, height): (u32, u32)| (width as f32 * TEXT_SCALE, height as f32 * TEXT_SCALE))(dimensions(text))
-}
-
+#[inline(always)]
 pub fn image_from_raster(raster: &GlyphRaster) -> Image {
     Image::new(
         Extent3d {

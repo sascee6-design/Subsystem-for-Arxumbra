@@ -1,16 +1,16 @@
 [package]
-name = "Subsystem-for-Arxumbra"
+name = "subsystem-for-arxumbra"
 version = "0.1.0"
 edition = "2024"
 publish = false
 autobins = false
 
 [lib]
-name = "Subsystem_for_Arxumbra"
+name = "subsystem_for_arxumbra"
 crate-type = ["rlib"]
 
 [dependencies]
-bevy = { git = "https://github.com/bevyengine/bevy.git", rev = "4795b43d22ad89c5af0b67c45b267bb58a12f96f", default-features = false, features = [
+bevy = { git = "ssh:/git@github.com/bevyengine/bevy.git", rev = "4795b43d22ad89c5af0b67c45b267bb58a12f96f", default-features = false, features = [
     "std",
     "async_executor",
     "multi_threaded",
@@ -28,4 +28,4 @@ bevy = { git = "https://github.com/bevyengine/bevy.git", rev = "4795b43d22ad89c5
     "x11",
     "wayland",
 ] }
-mimalloc = { git = "https://github.com/microsoft/mimalloc.git", rev = "a959ed113802407dfc01bc6a53a5a60fc6ec6f54", subdir = "contrib/rust", default-features = false }
+mimalloc = { git = "ssh:/git@github.com/microsoft/mimalloc.git", rev = "a959ed113802407dfc01bc6a53a5a60fc6ec6f54", subdir = "contrib/rust", default-features = false }
