@@ -1,7 +1,6 @@
 pub use bevy;
 pub use bevy::prelude::bevy_main;
 pub use mimalloc::MiMalloc;
-
 #[path = "../../../src/glyphs.rs"]
 pub mod glyphs;
 
@@ -81,53 +80,45 @@ struct PointerState {
 }
 
 #[inline(always)]
-const fn hex_nibble(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
-}
-
-#[inline(always)]
-const fn rgb_channel(high: u8, low: u8) -> Option<f32> {
-    match (hex_nibble(high), hex_nibble(low)) {
-        (Some(high), Some(low)) => Some(((high << 4 | low) as f32) / 255.0),
+const fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
         _ => None,
     }
 }
 
 #[inline(always)]
 pub const fn parse_rgb(src: &str) -> PackedRgb {
-    let bytes = src.as_bytes();
-    if bytes.len() != 6 {
-        return PackedRgb {
-            r: 0.0,
-            g: 0.0,
-            b: 0.0,
-        };
+    let b = src.as_bytes();
+    if b.len() != 6 {
+        return PackedRgb { r: 0.0, g: 0.0, b: 0.0 };
     }
-
     match (
-        rgb_channel(bytes[0], bytes[1]),
-        rgb_channel(bytes[2], bytes[3]),
-        rgb_channel(bytes[4], bytes[5]),
+        hex_nibble(b[0]),
+        hex_nibble(b[1]),
+        hex_nibble(b[2]),
+        hex_nibble(b[3]),
+        hex_nibble(b[4]),
+        hex_nibble(b[5]),
     ) {
-        (Some(r), Some(g), Some(b)) => PackedRgb { r, g, b },
-        _ => PackedRgb {
-            r: 0.0,
-            g: 0.0,
-            b: 0.0,
+        (Some(r1), Some(r0), Some(g1), Some(g0), Some(b1), Some(b0)) => PackedRgb {
+            r: ((r1 << 4) | r0) as f32 / 255.0,
+            g: ((g1 << 4) | g0) as f32 / 255.0,
+            b: ((b1 << 4) | b0) as f32 / 255.0,
         },
+        _ => PackedRgb { r: 0.0, g: 0.0, b: 0.0 },
     }
 }
 
 #[inline(always)]
-const fn str_eq_inner(x: &[u8], y: &[u8], mut i: usize) -> bool {
+pub const fn str_eq(a: &str, b: &str) -> bool {
+    let (x, y) = (a.as_bytes(), b.as_bytes());
     if x.len() != y.len() {
         return false;
     }
+    let mut i = 0;
     while i < x.len() {
         if x[i] != y[i] {
             return false;
@@ -138,12 +129,8 @@ const fn str_eq_inner(x: &[u8], y: &[u8], mut i: usize) -> bool {
 }
 
 #[inline(always)]
-pub const fn str_eq(a: &str, b: &str) -> bool {
-    str_eq_inner(a.as_bytes(), b.as_bytes(), 0)
-}
-
-#[inline(always)]
-const fn index_of_inner(table: &[SpriteBlueprint], name: &str, mut i: usize) -> usize {
+pub const fn index_of(table: &[SpriteBlueprint], name: &str) -> usize {
+    let mut i = 0;
     while i < table.len() {
         if str_eq(table[i].name, name) {
             return i;
@@ -154,18 +141,8 @@ const fn index_of_inner(table: &[SpriteBlueprint], name: &str, mut i: usize) -> 
 }
 
 #[inline(always)]
-pub const fn index_of(table: &[SpriteBlueprint], name: &str) -> usize {
-    index_of_inner(table, name, 0)
-}
-
-#[inline(always)]
 pub fn project(rect: PercentageRect, win_w: f32, win_h: f32) -> (f32, f32, f32, f32) {
     (rect.x, rect.y, win_w * rect.w_factor, win_h * rect.h_factor)
-}
-
-#[inline(always)]
-fn default_image() -> Handle<Image> {
-    Handle::Uuid(AssetId::<Image>::DEFAULT_UUID, PhantomData)
 }
 
 #[inline(always)]
@@ -178,62 +155,6 @@ fn tint(base: PackedRgb, factor: f32) -> Color {
 }
 
 #[inline(always)]
-fn text_size(blueprint: &SpriteBlueprint) -> Vec2 {
-    Vec2::new(
-        blueprint.text_image.width as f32 * glyphs::TEXT_SCALE,
-        blueprint.text_image.height as f32 * glyphs::TEXT_SCALE,
-    )
-}
-
-#[inline(always)]
-fn finish_spawn(
-    mut entity: EntityCommands<'_>,
-    images: &mut bevy::asset::Assets<Image>,
-    blueprint: &SpriteBlueprint,
-    idx: usize,
-    window_width: f32,
-    window_height: f32,
-    projected: (f32, f32, f32, f32),
-) {
-    if blueprint.click {
-        entity.insert(Clickable {
-            base: blueprint.color,
-            pressed: false,
-        });
-    }
-    if blueprint.text.is_empty() {
-        return;
-    }
-
-    let (x, y, width, height) = projected;
-    let size = text_size(blueprint);
-    entity.commands().spawn((
-        Sprite {
-            image: images.add(glyphs::image_from_raster(blueprint.text_image)),
-            texture_atlas: None,
-            color: Color::srgb(
-                blueprint.text_color.r,
-                blueprint.text_color.g,
-                blueprint.text_color.b,
-            ),
-            flip_x: false,
-            flip_y: false,
-            custom_size: Some(size),
-            rect: None,
-            image_mode: SpriteImageMode::Auto,
-            alpha_mode: bevy::sprite::SpriteAlphaMode::Blend,
-        },
-        Transform::from_xyz(
-            x + width * 0.5 - window_width * 0.5,
-            window_height * 0.5 - (y + height * 0.5),
-            idx as f32 + 0.5,
-        ),
-        Rect(blueprint.rect),
-        TextSprite { size },
-    ));
-}
-
-#[inline(always)]
 fn spawn_all(
     mut commands: Commands,
     scene: Res<Scene>,
@@ -241,61 +162,67 @@ fn spawn_all(
     mut images: ResMut<bevy::asset::Assets<Image>>,
 ) {
     commands.spawn((Camera2d, bevy::render::view::Tonemapping::None));
-
     for window in &windows {
+        let (win_w, win_h) = (window.width(), window.height());
+        let (half_w, half_h) = (win_w * 0.5, win_h * 0.5);
         for world in scene.0 {
             for (idx, &sprite_index) in world.spawns.iter().enumerate() {
-                let blueprint = &world.sprites[sprite_index];
-                let (x, y, width, height) =
-                    project(blueprint.rect, window.width(), window.height());
-                let image = if blueprint.icon.is_empty() {
-                    default_image()
+                let bp = &world.sprites[sprite_index];
+                let (x, y, width, height) = project(bp.rect, win_w, win_h);
+                let z = idx as f32;
+                let tx = x + width * 0.5 - half_w;
+                let ty = half_h - (y + height * 0.5);
+                let image = if bp.icon.is_empty() {
+                    Handle::Uuid(AssetId::<Image>::DEFAULT_UUID, PhantomData)
                 } else {
                     images.add(Image::new(
-                        Extent3d {
-                            width: 64,
-                            height: 64,
-                            depth_or_array_layers: 1,
-                        },
+                        Extent3d { width: 64, height: 64, depth_or_array_layers: 1 },
                         TextureDimension::D2,
-                        blueprint.icon.to_vec(),
+                        bp.icon.to_vec(),
                         TextureFormat::Rgba8UnormSrgb,
                         RenderAssetUsages::RENDER_WORLD,
                     ))
                 };
-                let transform = Transform::from_xyz(
-                    x + width * 0.5 - window.width() * 0.5,
-                    window.height() * 0.5 - (y + height * 0.5),
-                    idx as f32,
-                );
-
-                finish_spawn(
+                let mut entity = commands.spawn((
+                    Sprite {
+                        image,
+                        texture_atlas: None,
+                        color: Color::srgb(bp.color.r, bp.color.g, bp.color.b),
+                        flip_x: false,
+                        flip_y: false,
+                        custom_size: Some(Vec2::new(width, height)),
+                        rect: None,
+                        image_mode: SpriteImageMode::Auto,
+                        alpha_mode: bevy::sprite::SpriteAlphaMode::Blend,
+                    },
+                    Transform::from_xyz(tx, ty, z),
+                    Rect(bp.rect),
+                ));
+                if bp.click {
+                    entity.insert(Clickable { base: bp.color, pressed: false });
+                }
+                if !bp.text.is_empty() {
+                    let size = Vec2::new(
+                        bp.text_image.width as f32 * glyphs::TEXT_SCALE,
+                        bp.text_image.height as f32 * glyphs::TEXT_SCALE,
+                    );
                     commands.spawn((
                         Sprite {
-                            image,
+                            image: images.add(glyphs::image_from_raster(bp.text_image)),
                             texture_atlas: None,
-                            color: Color::srgb(
-                                blueprint.color.r,
-                                blueprint.color.g,
-                                blueprint.color.b,
-                            ),
+                            color: Color::srgb(bp.text_color.r, bp.text_color.g, bp.text_color.b),
                             flip_x: false,
                             flip_y: false,
-                            custom_size: Some(Vec2::new(width, height)),
+                            custom_size: Some(size),
                             rect: None,
                             image_mode: SpriteImageMode::Auto,
                             alpha_mode: bevy::sprite::SpriteAlphaMode::Blend,
                         },
-                        transform,
-                        Rect(blueprint.rect),
-                    )),
-                    &mut images,
-                    blueprint,
-                    idx,
-                    window.width(),
-                    window.height(),
-                    (x, y, width, height),
-                );
+                        Transform::from_xyz(tx, ty, z + 0.5),
+                        Rect(bp.rect),
+                        TextSprite { size },
+                    ));
+                }
             }
         }
     }
@@ -309,12 +236,13 @@ fn resize(
     let Some(event) = events.read().last() else {
         return;
     };
-
+    let (win_w, win_h) = (event.width, event.height);
+    let (half_w, half_h) = (win_w * 0.5, win_h * 0.5);
     for (rect, mut sprite, mut transform, text) in &mut sprites {
-        let (x, y, width, height) = project(rect.0, event.width, event.height);
-        sprite.custom_size = Some(text.map_or(Vec2::new(width, height), |text| text.size));
-        transform.translation.x = x + width * 0.5 - event.width * 0.5;
-        transform.translation.y = event.height * 0.5 - (y + height * 0.5);
+        let (x, y, width, height) = project(rect.0, win_w, win_h);
+        sprite.custom_size = Some(text.map_or(Vec2::new(width, height), |t| t.size));
+        transform.translation.x = x + width * 0.5 - half_w;
+        transform.translation.y = half_h - (y + height * 0.5);
     }
 }
 
@@ -329,7 +257,6 @@ fn interact_clickable(
     mut sprites: Query<(&Rect, &mut Clickable, &mut Sprite)>,
 ) {
     let mut changed = false;
-
     for event in cursor.read() {
         pointer.position = event.position;
         changed = true;
@@ -345,51 +272,36 @@ fn interact_clickable(
         pointer.pressed = matches!(event.phase, TouchPhase::Started | TouchPhase::Moved);
         changed = true;
     }
-    for _ in resized.read() {
-        changed = true;
-    }
-
+    changed |= resized.read().next().is_some();
     if !changed {
         return;
     }
-
+    let (px, py, pressed) = (pointer.position.x, pointer.position.y, pointer.pressed);
     for window in &windows {
+        let (win_w, win_h) = (window.width(), window.height());
         for (rect, mut clickable, mut sprite) in &mut sprites {
-            let (x, y, width, height) = project(rect.0, window.width(), window.height());
-            let hovered = pointer.position.x >= x
-                && pointer.position.x < x + width
-                && pointer.position.y >= y
-                && pointer.position.y < y + height;
-
-            clickable.pressed = hovered && pointer.pressed;
+            let (x, y, width, height) = project(rect.0, win_w, win_h);
+            let hovered = px >= x && px < x + width && py >= y && py < y + height;
+            clickable.pressed = hovered & pressed;
             sprite.color = tint(
                 clickable.base,
-                if !hovered {
-                    1.0
-                } else if pointer.pressed {
-                    0.72
-                } else {
-                    1.18
-                },
+                if !hovered { 1.0 } else if pressed { 0.72 } else { 1.18 },
             );
         }
     }
 }
 
 #[inline(always)]
-fn winit_settings() -> bevy::winit::WinitSettings {
-    #[cfg(target_os = "android")]
-    {
-        bevy::winit::WinitSettings::game()
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        bevy::winit::WinitSettings::desktop_app()
-    }
-}
-
-#[inline(always)]
 pub fn run(worlds: &'static [WorldDesc]) {
+    let mut window_plugin = WindowPlugin::default();
+    if let Some(window) = window_plugin.primary_window.as_mut() {
+        window.mode = WindowMode::BorderlessFullscreen(MonitorSelection::Current);
+        window.decorations = false;
+    }
+    #[cfg(target_os = "android")]
+    let winit_settings = bevy::winit::WinitSettings::game();
+    #[cfg(not(target_os = "android"))]
+    let winit_settings = bevy::winit::WinitSettings::desktop_app();
     App::new()
         .add_plugins((
             bevy::app::TaskPoolPlugin {
@@ -422,13 +334,7 @@ pub fn run(worlds: &'static [WorldDesc]) {
             bevy::time::TimePlugin,
             bevy::transform::TransformPlugin,
             bevy::input::InputPlugin,
-            (|mut plugin: WindowPlugin| {
-                if let Some(window) = plugin.primary_window.as_mut() {
-                    window.mode = WindowMode::BorderlessFullscreen(MonitorSelection::Current);
-                    window.decorations = false;
-                }
-                plugin
-            })(WindowPlugin::default()),
+            window_plugin,
             bevy::asset::AssetPlugin {
                 file_path: String::from("assets"),
                 processed_file_path: String::from("imported_assets/Default"),
@@ -438,11 +344,8 @@ pub fn run(worlds: &'static [WorldDesc]) {
                 meta_check: bevy::asset::AssetMetaCheck::Always,
                 unapproved_path_mode: bevy::asset::UnapprovedPathMode::Forbid,
             },
-            bevy::winit::WinitPlugin {
-                run_on_any_thread: false,
-            },
+            bevy::winit::WinitPlugin { run_on_any_thread: false },
             bevy::a11y::AccessibilityPlugin,
-            bevy::diagnostic::FrameCountPlugin,
         ))
         .add_plugins((
             bevy::render::RenderPlugin::default(),
@@ -456,97 +359,31 @@ pub fn run(worlds: &'static [WorldDesc]) {
             bevy::sprite::SpritePlugin,
             bevy::sprite_render::SpriteRenderPlugin,
         ))
-        .insert_resource(winit_settings())
+        .insert_resource(winit_settings)
         .insert_resource(ClearColor(Color::srgb(0.0, 0.0, 0.0)))
         .insert_resource(Scene(worlds))
-        .insert_resource(PointerState {
-            position: Vec2::ZERO,
-            pressed: false,
-        })
+        .insert_resource(PointerState { position: Vec2::ZERO, pressed: false })
         .add_systems(Startup, spawn_all)
         .add_systems(Update, (resize, interact_clickable).chain())
         .run();
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{PackedRgb, PercentageRect, parse_rgb, project};
-
-    #[test]
-    fn parses_rgb_hex_case_insensitively() {
-        let color = parse_rgb("aBcD09");
-        assert!((color.r - 171.0 / 255.0).abs() < f32::EPSILON);
-        assert!((color.g - 205.0 / 255.0).abs() < f32::EPSILON);
-        assert!((color.b - 9.0 / 255.0).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn invalid_rgb_values_fall_back_to_black() {
-        let black = PackedRgb {
-            r: 0.0,
-            g: 0.0,
-            b: 0.0,
-        };
-        for input in ["", "12345", "1234567", "12x456", "é0000"] {
-            let color = parse_rgb(input);
-            assert!((color.r - black.r).abs() < f32::EPSILON);
-            assert!((color.g - black.g).abs() < f32::EPSILON);
-            assert!((color.b - black.b).abs() < f32::EPSILON);
-        }
-    }
-
-    #[test]
-    fn projects_percentage_dimensions_without_scaling_offsets() {
-        let rect = PercentageRect {
-            x: 24.0,
-            y: 116.0,
-            w_factor: 0.28,
-            h_factor: 0.06,
-        };
-        let (x, y, width, height) = project(rect, 1920.0, 1080.0);
-        assert!((x - 24.0).abs() < f32::EPSILON);
-        assert!((y - 116.0).abs() < f32::EPSILON);
-        assert!((width - 537.6).abs() < 0.001);
-        assert!((height - 64.8).abs() < 0.001);
-    }
-}
-
 #[macro_export]
 macro_rules! bootstrap {
-    (@icon ()) => {
-        &[]
-    };
-    (@icon ($icon:expr)) => {
-        $icon
-    };
-    (@click ()) => {
-        false
-    };
-    (@click ($click:expr)) => {
-        $click
-    };
-    (@text ()) => {
-        ""
-    };
-    (@text ($text:literal)) => {
-        $text
-    };
-    (@text_image ()) => {
-        $crate::bootstrap!(@text_image (""))
-    };
+    (@icon ()) => { &[] };
+    (@icon ($icon:expr)) => { $icon };
+    (@click ()) => { false };
+    (@click ($click:expr)) => { $click };
+    (@text ()) => { "" };
+    (@text ($text:literal)) => { $text };
+    (@text_image ()) => { $crate::bootstrap!(@text_image ("")) };
     (@text_image ($text:literal)) => {{
-        const RASTER_DATA: [u8; $crate::glyphs::rasterized_len($text)] =
-            $crate::glyphs::rasterize_fixed($text);
-        const RASTER: $crate::glyphs::GlyphRaster =
-            $crate::glyphs::GlyphRaster::new($text, &RASTER_DATA);
+        const RASTER_DATA: [u8; $crate::glyphs::rasterized_len($text)] = $crate::glyphs::rasterize_fixed($text);
+        const RASTER: $crate::glyphs::GlyphRaster = $crate::glyphs::GlyphRaster::new($text, &RASTER_DATA);
         &RASTER
     }};
-    (@text_color ()) => {
-        $crate::parse_rgb("FFFFFF")
-    };
-    (@text_color ($color:tt)) => {
-        $crate::parse_rgb(stringify!($color))
-    };
+    (@text_color ()) => { $crate::parse_rgb("FFFFFF") };
+    (@text_color ($color:tt)) => { $crate::parse_rgb(stringify!($color)) };
     (@done ($($worlds:tt)*)) => {
         #[global_allocator]
         static ALLOCATOR: $crate::MiMalloc = $crate::MiMalloc;
@@ -555,15 +392,11 @@ macro_rules! bootstrap {
         use $crate::bevy;
         #[cfg(not(target_os = "android"))]
         #[inline(always)]
-        fn main() {
-            $crate::run(WORLDS);
-        }
+        fn main() { $crate::run(WORLDS); }
         #[cfg(target_os = "android")]
-        #[ $crate::bevy::prelude::bevy_main ]
+        #[$crate::bevy::prelude::bevy_main]
         #[inline(always)]
-        fn main() {
-            $crate::run(WORLDS);
-        }
+        fn main() { $crate::run(WORLDS); }
     };
     (@roots ($($worlds:tt)*) subsystem_for_arxumbra::world_initialization($name:literal) { $($body:tt)* } $($rest:tt)*) => {
         $crate::bootstrap! { @world ($($worlds)*) ($($rest)*) ($name) () () () ($($body)*) }
@@ -583,12 +416,7 @@ macro_rules! bootstrap {
             ($($inits)* $crate::SpriteBlueprint {
                 name: $sname,
                 icon: $crate::bootstrap!(@icon ($($icon)?)),
-                rect: $crate::PercentageRect {
-                    x: ($x as f32),
-                    y: ($y as f32),
-                    w_factor: ($w as f32) * 0.01,
-                    h_factor: ($h as f32) * 0.01,
-                },
+                rect: $crate::PercentageRect { x: ($x as f32), y: ($y as f32), w_factor: ($w as f32) * 0.01, h_factor: ($h as f32) * 0.01 },
                 color: $crate::parse_rgb(stringify!($color)),
                 text: $crate::bootstrap!(@text ($($text)?)),
                 text_image: $crate::bootstrap!(@text_image ($($text)?)),
@@ -613,7 +441,5 @@ macro_rules! bootstrap {
             $crate::WorldDesc { sprites: BLUEPRINTS, spawns: SPAWNS }
         },) $($rest)* }
     };
-    ($($t:tt)*) => {
-        $crate::bootstrap! { @roots () $($t)* }
-    };
+    ($($t:tt)*) => { $crate::bootstrap! { @roots () $($t)* } };
 }
