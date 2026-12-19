@@ -1,4 +1,4 @@
-mod icons;
+pub mod icons;
 subsystem_for_arxumbra::bootstrap! {
 subsystem_for_arxumbra::world_initialization( "home" ) {
 subsystem_for_arxumbra::sprite_initialization( "background" ) {
