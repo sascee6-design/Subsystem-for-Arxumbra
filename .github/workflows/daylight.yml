@@ -2,6 +2,12 @@ name: Daylight
 on:
   push:
   workflow_dispatch:
+    inputs:
+      check_only:
+        description: Run only the build job
+        required: false
+        default: false
+        type: boolean
 permissions:
   contents: read
 jobs:
