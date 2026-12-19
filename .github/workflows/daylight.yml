@@ -168,11 +168,20 @@ jobs:
           from PIL import Image
           try:
               img = Image.open('preview/screen.png').convert('RGB')
+              def bright(box, threshold):
+                  x0, y0, x1, y1 = box
+                  return any(
+                      all(channel > threshold for channel in img.getpixel((x, y)))
+                      for x in range(x0, x1, 4)
+                      for y in range(y0, y1, 4)
+                  )
               ok = (img.size == (1920, 1080)
                     and img.getpixel((300, 540)) == (24, 24, 31)
                     and img.getpixel((1500, 540)) == (10, 10, 13)
                     and img.getpixel((100, 100)) == (24, 24, 31)
-                    and img.getpixel((1800, 1000)) == (10, 10, 13))
+                    and img.getpixel((1800, 1000)) == (10, 10, 13)
+                    and bright((24, 24, 101, 100), 180)
+                    and bright((24, 116, 562, 181), 200))
           except Exception:
               ok = False
           raise SystemExit(0 if ok else 1)
@@ -202,33 +211,40 @@ jobs:
           from PIL import Image
           img = Image.open('preview/screen.png').convert('RGB')
           assert img.size == (1920, 1080), img.size
-          def frac(box, color, step=4, skip=None):
+          def frac(box, color, step=4, skips=()):
               x0, y0, x1, y1 = box
               hits = 0
               total = 0
               for x in range(x0, x1, step):
                   for y in range(y0, y1, step):
-                      if skip is not None and skip[0] <= x < skip[2] and skip[1] <= y < skip[3]:
+                      if any(sx0 <= x < sx1 and sy0 <= y < sy1 for sx0, sy0, sx1, sy1 in skips):
                           continue
                       total += 1
                       if img.getpixel((x, y)) == color:
                           hits += 1
               return hits / max(total, 1)
-          panel = frac((10, 10, 630, 1070), (24, 24, 31), skip=(24, 24, 101, 100))
-          background = frac((648, 10, 1910, 1070), (10, 10, 13))
-          bright = 0
-          icon_total = 0
-          for x in range(24, 101):
-              for y in range(24, 100):
-                  icon_total += 1
-                  r, g, b = img.getpixel((x, y))
-                  if r > 180 and g > 180 and b > 180:
-                      bright += 1
-          icon = bright / max(icon_total, 1)
+          def bright_points(box, threshold):
+              x0, y0, x1, y1 = box
+              return [(x, y) for x in range(x0, x1) for y in range(y0, y1)
+                      if all(channel > threshold for channel in img.getpixel((x, y)))]
+          panel = frac((0, 0, 639, 1080), (24, 24, 31),
+                       skips=((24, 24, 101, 100), (24, 116, 562, 181)))
+          background = frac((640, 0, 1920, 1080), (10, 10, 13))
+          icon_points = bright_points((24, 24, 101, 100), 180)
+          button_points = bright_points((24, 116, 562, 181), 200)
+          button_surface = frac((24, 116, 562, 181), (38, 38, 50), step=2)
           assert panel > 0.98, f'panel color mismatch: {panel}'
           assert background > 0.98, f'background color mismatch: {background}'
-          assert icon > 0.02, f'flask icon missing: {icon}'
-          print('PIXEL CHECKS OK', panel, background, icon)
+          assert len(icon_points) > 20, f'flask icon missing: {len(icon_points)}'
+          assert button_surface > 0.50, f'button surface mismatch: {button_surface}'
+          assert len(button_points) > 20, f'cyrillic label missing: {len(button_points)}'
+          xs = [point[0] for point in button_points]
+          ys = [point[1] for point in button_points]
+          center_x = (min(xs) + max(xs)) * 0.5
+          center_y = (min(ys) + max(ys)) * 0.5
+          assert abs(center_x - 293.0) <= 32.0, f'label x center mismatch: {center_x}'
+          assert abs(center_y - 148.5) <= 16.0, f'label y center mismatch: {center_y}'
+          print('PIXEL CHECKS OK', panel, background, len(icon_points), button_surface, len(button_points), center_x, center_y)
           PY
       - name: Upload Preview
         if: always()
