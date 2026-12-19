@@ -208,7 +208,10 @@ jobs:
             tail -n 80 "$RUNNER_TEMP/check.log"
           else
             status=$?
-            tail -n 300 "$RUNNER_TEMP/check.log"
+            tail -n 120 "$RUNNER_TEMP/check.log" | while IFS= read -r line; do
+              line="${line//%/%25}"
+              printf '::error ::%s\n' "$line"
+            done
             exit "$status"
           fi
       - name: Upload build diagnostics
@@ -618,7 +621,10 @@ jobs:
             tail -n 80 "$RUNNER_TEMP/linux-build.log"
           else
             status=$?
-            tail -n 300 "$RUNNER_TEMP/linux-build.log"
+            tail -n 120 "$RUNNER_TEMP/linux-build.log" | while IFS= read -r line; do
+              line="${line//%/%25}"
+              printf '::error ::%s\n' "$line"
+            done
             exit "$status"
           fi
           BOLT=/opt/llvm-upstream/bin/llvm-bolt
