@@ -48,7 +48,10 @@ const fn body_sdf(px: f32, py: f32) -> f32 {
 #[inline(always)]
 const fn glass_sdf(px: f32, py: f32) -> f32 {
     min32(
-        min32(rect_sdf(px, py, 21.0, 2.0, 43.0, 6.0), rect_sdf(px, py, 27.0, 6.0, 37.0, 19.0)),
+        min32(
+            rect_sdf(px, py, 21.0, 2.0, 43.0, 6.0),
+            rect_sdf(px, py, 27.0, 6.0, 37.0, 19.0),
+        ),
         body_sdf(px, py),
     )
 }
@@ -137,22 +140,29 @@ const fn alpha_value(glass: f32, liquid: f32) -> f32 {
 
 #[inline(always)]
 const fn denominator(glass: f32, liquid: f32) -> f32 {
-    if alpha_value(glass, liquid) > 0.0 { alpha_value(glass, liquid) } else { 1.0 }
+    if alpha_value(glass, liquid) > 0.0 {
+        alpha_value(glass, liquid)
+    } else {
+        1.0
+    }
 }
 
 #[inline(always)]
 const fn pixel_red(px: f32, py: f32, glass: f32, liquid: f32) -> f32 {
-    (255.0 * glass + liquid_red(px, py) * liquid_visible(glass, liquid)) / denominator(glass, liquid)
+    (255.0 * glass + liquid_red(px, py) * liquid_visible(glass, liquid))
+        / denominator(glass, liquid)
 }
 
 #[inline(always)]
 const fn pixel_green(px: f32, py: f32, glass: f32, liquid: f32) -> f32 {
-    (255.0 * glass + liquid_green(px, py) * liquid_visible(glass, liquid)) / denominator(glass, liquid)
+    (255.0 * glass + liquid_green(px, py) * liquid_visible(glass, liquid))
+        / denominator(glass, liquid)
 }
 
 #[inline(always)]
 const fn pixel_blue(px: f32, py: f32, glass: f32, liquid: f32) -> f32 {
-    (255.0 * glass + liquid_blue(px, py) * liquid_visible(glass, liquid)) / denominator(glass, liquid)
+    (255.0 * glass + liquid_blue(px, py) * liquid_visible(glass, liquid))
+        / denominator(glass, liquid)
 }
 
 #[inline(always)]
@@ -176,7 +186,12 @@ const fn flask_pixel(x: usize, y: usize) -> [u8; 4] {
 }
 
 #[inline(always)]
-const fn set_flask_pixel(mut buffer: [u8; 16384], x: usize, y: usize, pixel: [u8; 4]) -> [u8; 16384] {
+const fn set_flask_pixel(
+    mut buffer: [u8; 16384],
+    x: usize,
+    y: usize,
+    pixel: [u8; 4],
+) -> [u8; 16384] {
     buffer[(y * 64 + x) * 4] = pixel[0];
     buffer[(y * 64 + x) * 4 + 1] = pixel[1];
     buffer[(y * 64 + x) * 4 + 2] = pixel[2];
