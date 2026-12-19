@@ -16,21 +16,24 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Install Rust 1.100.1
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt
+          rustup default 1.100.1
+          rustup target add aarch64-linux-android x86_64-linux-android
+
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
         with:
-          packages: "platform-tools emulator platforms;android-35 build-tools;35.0.0 ndk;27.3.13750724 system-images;android-35;google_apis;x86_64"
+          packages: "platform-tools emulator platforms;android-37.0 build-tools;37.0.0 ndk;30.0.16248370 system-images;android-37.0;google_apis;x86_64"
 
       - name: Verify Android SDK and emulator prerequisites
         run: |
           test -e /dev/kvm
           sudo chmod a+rw /dev/kvm
-          test -x "$ANDROID_SDK_ROOT/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
-          test -x "$ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner"
+          test -x "$ANDROID_SDK_ROOT/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          test -x "$ANDROID_SDK_ROOT/build-tools/37.0.0/apksigner"
 
-      - name: Install Android Rust targets
-        run: rustup target add aarch64-linux-android x86_64-linux-android
-
-      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
             ~/.cargo/registry/cache
@@ -38,7 +41,7 @@ jobs:
             ~/.cargo/git/db
             target/aarch64-linux-android/release
             target/x86_64-linux-android/release
-          key: android-rust-1.100.1-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'Crates/**/Cargo.toml', 'rust-toolchain.toml', '.github/workflows/daylight.yml') }}-ndk-27.3-sdk-35-aarch64-x86_64-release
+          key: android-rust-1.100.1-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'Crates/**/Cargo.toml', '.github/workflows/daylight.yml') }}-ndk-30.0-sdk-37-aarch64-x86_64-release
 
       - name: Install APK packager
         run: cargo install cargo-apk2 --version 1.6.0 --locked
@@ -55,7 +58,7 @@ jobs:
           test -s "$KEYSTORE"
           mkdir -p delivery/arm64 delivery/x86_64
           trap 'rm -f "$KEYSTORE"' EXIT
-          export ANDROID_NDK_ROOT="$ANDROID_SDK_ROOT/ndk/27.3.13750724"
+          export ANDROID_NDK_ROOT="$ANDROID_SDK_ROOT/ndk/30.0.16248370"
           export CARGO_APK_RELEASE_KEYSTORE="$KEYSTORE"
           NDK_BIN="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_BIN/aarch64-linux-android24-clang"
@@ -78,7 +81,7 @@ jobs:
 
           for arch in arm64 x86_64; do
             cp Cargo.lock "delivery/$arch/Cargo.lock"
-            "$ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner" verify --verbose "delivery/$arch/Android-Subsystem-for-Arxumbra.apk"
+            "$ANDROID_SDK_ROOT/build-tools/37.0.0/apksigner" verify --verbose "delivery/$arch/Android-Subsystem-for-Arxumbra.apk"
             (cd "delivery/$arch" && sha256sum Android-Subsystem-for-Arxumbra.apk Cargo.lock > SHA256SUMS)
             stat -c '%n %s bytes' "delivery/$arch/Android-Subsystem-for-Arxumbra.apk"
           done
@@ -102,7 +105,7 @@ jobs:
       - name: Create Android emulator
         run: |
           mkdir -p "$HOME/.android/avd"
-          printf 'no\n' | avdmanager create avd --force --name daylight --package 'system-images;android-35;google_apis;x86_64' --path "$HOME/.android/avd/daylight.avd"
+          printf 'no\n' | avdmanager create avd --force --name daylight --package 'system-images;android-37.0;google_apis;x86_64' --path "$HOME/.android/avd/daylight.avd"
           test -s "$HOME/.android/avd/daylight.ini"
           test -s "$HOME/.android/avd/daylight.avd/config.ini"
 
@@ -204,19 +207,24 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Install Rust 1.100.1
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt
+          rustup default 1.100.1
+
       - name: Install Linux graphics development libraries
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-0 libudev-dev libvulkan-dev libwayland-dev
 
-      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
             ~/.cargo/registry/cache
             ~/.cargo/registry/src
             ~/.cargo/git/db
             target
-          key: linux-rust-1.100.1-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'Crates/**/Cargo.toml', 'rust-toolchain.toml', '.github/workflows/daylight.yml') }}-x86_64-gnu
+          key: linux-rust-1.100.1-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'Crates/**/Cargo.toml', '.github/workflows/daylight.yml') }}-x86_64-gnu
 
       - name: Verify formatting, lint, tests, and dependency features
         run: |
