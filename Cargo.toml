@@ -24,6 +24,7 @@ Subsystem-for-Arxumbra = { path = "Crates/Subsystem-for-Arxumbra" }
 [package.metadata.android]
 package = "Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra"
 apk_name = "Android-Subsystem-for-Arxumbra"
+include_cplusplus_shared = true
 
 [[package.metadata.android.uses_permission]]
 name = "android.permission.MANAGE_EXTERNAL_STORAGE"
