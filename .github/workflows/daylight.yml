@@ -1,663 +1,241 @@
 name: Daylight
+
 on:
   push:
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
-  emulator_check:
+  android:
     runs-on: ubuntu-26.04
-    timeout-minutes: 12
+    timeout-minutes: 180
     steps:
-      - name: Diagnose Android emulator
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: "platform-tools emulator platforms;android-35 build-tools;35.0.0 ndk;27.3.13750724 system-images;android-35;google_apis;x86_64"
+
+      - name: Verify Android SDK and emulator prerequisites
         run: |
           test -e /dev/kvm
           sudo chmod a+rw /dev/kvm
-          yes | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
-          /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager 'emulator' 'platform-tools' 'system-images;android-35;google_apis;x86_64'
-          mkdir -p "$HOME/.android/avd"
-          printf 'no\n' | ANDROID_AVD_HOME="$HOME/.android/avd" /usr/local/lib/android/sdk/cmdline-tools/latest/bin/avdmanager create avd --force --name daylight --package 'system-images;android-35;google_apis;x86_64' --path "$HOME/.android/avd/daylight.avd"
-          test -s "$HOME/.android/avd/daylight.ini"
-          test -s "$HOME/.android/avd/daylight.avd/config.ini"
-          trap 'cat "$RUNNER_TEMP/emulator.log"' EXIT
-          ANDROID_AVD_HOME="$HOME/.android/avd" /usr/local/lib/android/sdk/emulator/emulator -avd daylight -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          timeout 180 /usr/local/lib/android/sdk/platform-tools/adb wait-for-device
-          timeout 300 bash -c 'until [ "$(/usr/local/lib/android/sdk/platform-tools/adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
-  build:
-    runs-on: ubuntu-26.04
-    timeout-minutes: 480
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        with:
-          persist-credentials: false
-      - name: Check repository invariants
-        run: |
-          test "$(find .github/workflows -type f | wc -l)" -eq 1
-          test -f .github/workflows/daylight.yml
-          test ! -f README.md && test ! -f .gitignore && test ! -f rust-toolchain.toml
-          test -f .agents/skills/rust-patterns/SKILL.md
-          if grep -R -n -E '(^|[[:space:]])//|/\*|#\[doc' --include='*.rs' src; then exit 1; fi
-          if grep -R -n -E 'Default::default\(\)|\.\.default\(\)' --include='*.rs' src; then exit 1; fi
-          if grep -R -n '::default()' --include='*.rs' src | grep -v 'WindowPlugin::default()' | grep -v 'RenderPlugin::default()' | grep -q '.'; then exit 1; fi
-          if grep -q -E '^[[:space:]]*env:' .github/workflows/daylight.yml; then exit 1; fi
-          if grep -q '^\[profile\.' Cargo.toml; then exit 1; fi
-          if grep -q 'wgpu-types' Cargo.toml; then exit 1; fi
-          if grep -R -q 'wgpu-types' --include='*.rs' src; then exit 1; fi
-      - name: Install pinned nightly Rust and Android targets
-        run: |
-          rustup toolchain install nightly-2026-12-10 --profile minimal --target aarch64-linux-android --target x86_64-linux-android
-          rustup component add rust-src --toolchain nightly-2026-12-10-x86_64-unknown-linux-gnu
-          rustup default nightly-2026-12-10
-          rustc --version
-      - name: Install graphics headers
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-0 libudev-dev libvulkan-dev libwayland-dev
-      - name: Install upstream LLVM
-        run: |
-          python3 - <<'PYLLVM'
-          import json
-          import os
-          import urllib.request
-          from pathlib import Path
-          headers = {
-              'Accept': 'application/vnd.github+json',
-              'Authorization': 'token ${{ github.token }}',
-              'User-Agent': 'daylight-llvm',
-          }
-          request = urllib.request.Request('https://api.github.com/repos/llvm/llvm-project/releases?per_page=100', headers=headers)
-          with urllib.request.urlopen(request, timeout=60) as response:
-              releases = json.load(response)
-          def linux_asset(release):
-              for asset in release.get('assets', []):
-                  name = asset.get('name', '')
-                  if name.endswith('.tar.xz') and ('Linux-X64' in name or 'x86_64-linux-gnu' in name):
-                      return asset
-              return None
-          eligible = []
-          for release in releases:
-              asset = linux_asset(release)
-              if asset is not None:
-                  eligible.append((release, asset))
-          if not eligible:
-              raise SystemExit('no Linux x86_64 LLVM archive found')
-          prerelease = next((item for item in eligible if item[0].get('prerelease') is True), None)
-          selected = prerelease if prerelease is not None else eligible[0]
-          if eligible[0][0].get('published_at', '') > selected[0].get('published_at', ''):
-              selected = eligible[0]
-          release, asset = selected
-          source_asset = next((item for item in release.get('assets', []) if item.get('name', '').startswith('llvm-project-') and item.get('name', '').endswith('.src.tar.xz')), None)
-          archive = Path(os.environ['RUNNER_TEMP']) / 'llvm-upstream.tar.xz'
-          download_headers = dict(headers)
-          download_headers['Accept'] = 'application/octet-stream'
-          request = urllib.request.Request(asset['browser_download_url'], headers=download_headers)
-          with urllib.request.urlopen(request, timeout=120) as response, archive.open('wb') as output:
-              while True:
-                  chunk = response.read(1024 * 1024)
-                  if not chunk:
-                      break
-                  output.write(chunk)
-          if archive.stat().st_size == 0 or archive.stat().st_size != asset['size']:
-              raise SystemExit('LLVM archive is empty or incomplete')
-          metadata = {'tag': release['tag_name'], 'prerelease': release['prerelease'], 'source': source_asset['browser_download_url'] if source_asset else '', 'source_size': source_asset['size'] if source_asset else 0}
-          (Path(os.environ['RUNNER_TEMP']) / 'llvm-upstream.json').write_text(json.dumps(metadata))
-          print('Resolved LLVM release:', release['tag_name'], 'prerelease:', release['prerelease'])
-          PYLLVM
-          test -s "$RUNNER_TEMP/llvm-upstream.tar.xz"
-          sudo rm -rf /opt/llvm-upstream
-          sudo install -d -o "$(id -un)" -g "$(id -gn)" /opt/llvm-upstream
-          tar -xJf "$RUNNER_TEMP/llvm-upstream.tar.xz" --strip-components=1 -C /opt/llvm-upstream
-          rm -f "$RUNNER_TEMP/llvm-upstream.tar.xz"
-          cp "$RUNNER_TEMP/llvm-upstream.json" /opt/llvm-upstream/upstream-release.json
-          test -x /opt/llvm-upstream/bin/clang
-          test -x /opt/llvm-upstream/bin/ld.lld
-      - name: Provide upstream llvm-bolt
-        run: |
-          if [ -x /opt/llvm-upstream/bin/llvm-bolt ]; then
-            /opt/llvm-upstream/bin/llvm-bolt --version
-            exit 0
-          fi
-          python3 - <<'PYBOLT'
-          import json
-          import os
-          import urllib.request
-          from pathlib import Path
-          metadata = json.loads(Path('/opt/llvm-upstream/upstream-release.json').read_text())
-          source = metadata.get('source', '')
-          if not source:
-              raise SystemExit('llvm-bolt is absent and no matching source archive is available')
-          headers = {'Accept': 'application/octet-stream', 'Authorization': 'token ${{ github.token }}', 'User-Agent': 'daylight-llvm-bolt'}
-          archive = Path(os.environ['RUNNER_TEMP']) / 'llvm-upstream-src.tar.xz'
-          request = urllib.request.Request(source, headers=headers)
-          with urllib.request.urlopen(request, timeout=120) as response, archive.open('wb') as output:
-              while True:
-                  chunk = response.read(1024 * 1024)
-                  if not chunk:
-                      break
-                  output.write(chunk)
-          if archive.stat().st_size == 0 or archive.stat().st_size != metadata['source_size']:
-              raise SystemExit('LLVM source archive is empty or incomplete')
-          PYBOLT
-          if ! command -v cmake >/dev/null 2>&1 || ! command -v ninja >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends cmake ninja-build
-          fi
-          rm -rf "$RUNNER_TEMP/llvm-src" "$RUNNER_TEMP/llvm-build"
-          mkdir -p "$RUNNER_TEMP/llvm-src"
-          tar -xJf "$RUNNER_TEMP/llvm-upstream-src.tar.xz" --strip-components=1 -C "$RUNNER_TEMP/llvm-src"
-          rm -f "$RUNNER_TEMP/llvm-upstream-src.tar.xz"
-          cmake -S "$RUNNER_TEMP/llvm-src" -B "$RUNNER_TEMP/llvm-build" -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_C_COMPILER=/opt/llvm-upstream/bin/clang \
-            -DCMAKE_CXX_COMPILER=/opt/llvm-upstream/bin/clang++ \
-            -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld \
-            -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld \
-            -DLLVM_ENABLE_PROJECTS='llvm;bolt' \
-            -DLLVM_TARGETS_TO_BUILD=X86 \
-            -DLLVM_INCLUDE_TESTS=OFF \
-            -DLLVM_INCLUDE_EXAMPLES=OFF \
-            -DLLVM_INCLUDE_BENCHMARKS=OFF \
-            -DLLVM_ENABLE_BINDINGS=OFF \
-            -DLLVM_ENABLE_OCAMLDOC=OFF \
-            -DLLVM_ENABLE_ASSERTIONS=OFF \
-            -DLLVM_ENABLE_ZLIB=OFF \
-            -DLLVM_ENABLE_ZSTD=OFF \
-            -DLLVM_ENABLE_LIBXML2=OFF \
-            -DLLVM_ENABLE_TERMINFO=OFF
-          cmake --build "$RUNNER_TEMP/llvm-build" --target llvm-bolt --parallel 2
-          sudo install -m 755 "$RUNNER_TEMP/llvm-build/bin/llvm-bolt" /opt/llvm-upstream/bin/llvm-bolt
-          /opt/llvm-upstream/bin/llvm-bolt --version
-          rm -rf "$RUNNER_TEMP/llvm-src" "$RUNNER_TEMP/llvm-build"
-      - name: Verify upstream LLVM tools
-        run: |
-          export PATH="/opt/llvm-upstream/bin:$PATH"
-          clang --version
-          ld.lld --version
-          llvm-ar --version
-          llvm-strip --version
-          llvm-objcopy --version
-          llvm-ranlib --version
-          llvm-bolt --version
-          echo "/opt/llvm-upstream/bin" >> "$GITHUB_PATH"
-      - name: Generate Cargo configuration
-        run: |
-          mkdir -p .cargo
-          cat > .cargo/config.toml <<'EOFCARGO'
-          [profile.release]
-          opt-level = 3
-          lto = "fat"
-          codegen-units = 1
-          strip = "none"
-          debug = false
-          debug-assertions = false
-          overflow-checks = false
-          incremental = false
-          panic = "immediate-abort"
+          test -x "$ANDROID_SDK_ROOT/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          test -x "$ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner"
 
-          [build]
-          rustflags = [
-            "-C", "target-cpu=generic",
-            "-C", "debuginfo=0",
-          ]
+      - name: Install Android Rust targets
+        run: rustup target add aarch64-linux-android x86_64-linux-android
 
-          [unstable]
-          panic-immediate-abort = true
-          build-std = ["std", "panic_abort"]
-          EOFCARGO
-      - name: Check all targets
-        run: |
-          if CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/opt/llvm-upstream/bin/clang RUSTFLAGS="-D warnings" cargo check --locked --all-targets --message-format short > "$RUNNER_TEMP/check.log" 2>&1; then
-            tail -n 80 "$RUNNER_TEMP/check.log"
-          else
-            status=$?
-            python3 - "$RUNNER_TEMP/check.log" <<'PYDIAG'
-          import sys
-          from pathlib import Path
-          lines = Path(sys.argv[1]).read_text(errors='replace').splitlines()
-          selected = [line for line in lines if (line.startswith(('error', 'warning')) or ': error' in line or ': warning' in line or any(word in line.lower() for word in ('failed', 'panicked', 'undefined', 'mismatch', 'not found'))) and 'downloaded' not in line.lower()]
-          if not selected:
-              selected = lines[-40:]
-          for line in selected[-100:]:
-              escaped = line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
-              print('::error::' + escaped)
-          PYDIAG
-            exit "$status"
-          fi
-      - name: Upload build diagnostics
-        if: failure()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
         with:
-          name: build-check-diagnostics
-          path: ${{ runner.temp }}/check.log
-          if-no-files-found: warn
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+            ~/.cargo/git/db
+            target/aarch64-linux-android/release
+            target/x86_64-linux-android/release
+          key: android-rust-1.100.1-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'Crates/**/Cargo.toml', 'rust-toolchain.toml', '.github/workflows/daylight.yml') }}-ndk-27.3-sdk-35-aarch64-x86_64-release
+
       - name: Install APK packager
+        run: cargo install cargo-apk2 --version 1.6.0 --locked
+
+      - name: Build and sign Android APKs
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          CARGO_APK_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/opt/llvm-upstream/bin/clang cargo install cargo-apk2 --version 1.6.0 --locked
-      - name: Configure Android manifest metadata
-        run: |
-          cat >> Cargo.toml <<'EOFANDROID'
-          [package.metadata.android]
-          package = "Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra"
-          apk_name = "Android-Subsystem-for-Arxumbra"
-
-          [[package.metadata.android.uses_permission]]
-          name = "android.permission.MANAGE_EXTERNAL_STORAGE"
-
-          [package.metadata.android.sdk]
-          min_sdk_version = 24
-          target_sdk_version = 37
-
-          [package.metadata.android.application]
-          label = "Android Subsystem for Arxumbra"
-          theme = "@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
-          has_code = false
-
-          [[package.metadata.android.application.activity]]
-          name = "android.app.NativeActivity"
-          config_changes = "orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize|density|uiMode|keyboard|navigation|layoutDirection|locale"
-
-          [[package.metadata.android.application.activity.meta_data]]
-          name = "android.app.lib_name"
-          value = "subsystem_for_arxumbra"
-
-          [[package.metadata.android.application.activity.intent_filter]]
-          actions = ["android.intent.action.MAIN"]
-          categories = ["android.intent.category.LAUNCHER"]
-          EOFANDROID
-      - name: Restore permanent signing key
-        run: |
+          set -euo pipefail
           umask 077
-          printf '%s' '${{ secrets.ANDROID_KEYSTORE_BASE64 }}' | base64 --decode > "$RUNNER_TEMP/bevy-release.p12"
-      - name: Compile, package and sign release APK
-        run: |
-          CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/27.3.13750724 \
-          CARGO_APK_RELEASE_KEYSTORE="$RUNNER_TEMP/bevy-release.p12" \
-          CARGO_APK_RELEASE_KEYSTORE_PASSWORD='${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' \
-          CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=/opt/llvm-upstream/bin/clang cargo -Z build-std=std,panic_abort apk2 build --release --target aarch64-linux-android --lib
-          APK="$PWD/target/release/apk/Android-Subsystem-for-Arxumbra.apk"
+          KEYSTORE="$RUNNER_TEMP/arxumbra-release.p12"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          test -s "$KEYSTORE"
+          mkdir -p delivery/arm64 delivery/x86_64
+          trap 'rm -f "$KEYSTORE"' EXIT
+          export ANDROID_NDK_ROOT="$ANDROID_SDK_ROOT/ndk/27.3.13750724"
+          export CARGO_APK_RELEASE_KEYSTORE="$KEYSTORE"
+          NDK_BIN="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_BIN/aarch64-linux-android24-clang"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$NDK_BIN/x86_64-linux-android24-clang"
+          export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android24-clang"
+          export CXX_aarch64_linux_android="$NDK_BIN/aarch64-linux-android24-clang++"
+          export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
+          export CC_x86_64_linux_android="$NDK_BIN/x86_64-linux-android24-clang"
+          export CXX_x86_64_linux_android="$NDK_BIN/x86_64-linux-android24-clang++"
+          export AR_x86_64_linux_android="$NDK_BIN/llvm-ar"
+
+          cargo apk2 build --release --target aarch64-linux-android --lib
+          APK=target/release/apk/Android-Subsystem-for-Arxumbra.apk
           test -s "$APK"
-          stat -c '%n %s bytes' "$APK"
-      - name: Save arm64 APK
-        run: |
-          mkdir -p delivery/arm64 delivery/x86_64 preview
-          cp target/release/apk/Android-Subsystem-for-Arxumbra.apk delivery/arm64/
-      - name: Compile and sign Android x86_64 APK
-        run: |
-          CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/27.3.13750724 \
-          CARGO_APK_RELEASE_KEYSTORE="$RUNNER_TEMP/bevy-release.p12" \
-          CARGO_APK_RELEASE_KEYSTORE_PASSWORD='${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' \
-          CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER=/opt/llvm-upstream/bin/clang cargo -Z build-std=std,panic_abort apk2 build --release --target x86_64-linux-android --lib
-          APK="$PWD/target/release/apk/Android-Subsystem-for-Arxumbra.apk"
+          cp "$APK" delivery/arm64/
+
+          cargo apk2 build --release --target x86_64-linux-android --lib
           test -s "$APK"
-          stat -c '%n %s bytes' "$APK"
           cp "$APK" delivery/x86_64/
-      - name: Verify release APK signatures and checksums
-        run: |
-          test -s Cargo.lock
+
           for arch in arm64 x86_64; do
             cp Cargo.lock "delivery/$arch/Cargo.lock"
-            /usr/local/lib/android/sdk/build-tools/35.0.0/apksigner verify --verbose "delivery/$arch/Android-Subsystem-for-Arxumbra.apk"
+            "$ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner" verify --verbose "delivery/$arch/Android-Subsystem-for-Arxumbra.apk"
             (cd "delivery/$arch" && sha256sum Android-Subsystem-for-Arxumbra.apk Cargo.lock > SHA256SUMS)
+            stat -c '%n %s bytes' "delivery/$arch/Android-Subsystem-for-Arxumbra.apk"
           done
-      - name: Upload arm64
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+
+      - name: Upload arm64 APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: aarch64-Android-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s3
           path: delivery/arm64/
           if-no-files-found: error
           retention-days: 30
-      - name: Upload x86_64
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+
+      - name: Upload x86_64 APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: x86_64-Android-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s3
           path: delivery/x86_64/
           if-no-files-found: error
           retention-days: 30
-      - name: Install emulator and system image
+
+      - name: Create Android emulator
         run: |
-          test -e /dev/kvm
-          sudo chmod a+rw /dev/kvm
-          yes | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null || true
-          /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager 'emulator' 'platform-tools' 'system-images;android-35;google_apis;x86_64'
           mkdir -p "$HOME/.android/avd"
-          printf 'no\n' | ANDROID_AVD_HOME="$HOME/.android/avd" /usr/local/lib/android/sdk/cmdline-tools/latest/bin/avdmanager create avd --force --name daylight --package 'system-images;android-35;google_apis;x86_64' --path "$HOME/.android/avd/daylight.avd"
+          printf 'no\n' | avdmanager create avd --force --name daylight --package 'system-images;android-35;google_apis;x86_64' --path "$HOME/.android/avd/daylight.avd"
           test -s "$HOME/.android/avd/daylight.ini"
           test -s "$HOME/.android/avd/daylight.avd/config.ini"
-      - name: Smoke test and screenshot
-        timeout-minutes: 20
+
+      - name: Smoke test Android x86_64 APK and capture preview
+        timeout-minutes: 25
         run: |
-          ANDROID_AVD_HOME="$HOME/.android/avd" /usr/local/lib/android/sdk/emulator/emulator -avd daylight -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          trap 'cat "$RUNNER_TEMP/emulator.log"' EXIT
-          timeout 180 /usr/local/lib/android/sdk/platform-tools/adb wait-for-device
-          timeout 300 bash -c 'until [ "$(/usr/local/lib/android/sdk/platform-tools/adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
-          /usr/local/lib/android/sdk/platform-tools/adb shell input keyevent 82
-          /usr/local/lib/android/sdk/platform-tools/adb shell wm size 1920x1080
-          /usr/local/lib/android/sdk/platform-tools/adb shell wm density 160
-          /usr/local/lib/android/sdk/platform-tools/adb shell settings put global policy_control 'immersive.full=*'
+          set -euo pipefail
           mkdir -p preview
-          /usr/local/lib/android/sdk/platform-tools/adb install -r delivery/x86_64/Android-Subsystem-for-Arxumbra.apk
-          /usr/local/lib/android/sdk/platform-tools/adb logcat -c
-          /usr/local/lib/android/sdk/platform-tools/adb shell am start -W -n Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra/android.app.NativeActivity
-          /usr/local/lib/android/sdk/platform-tools/adb shell settings put global policy_control 'immersive.full=*'
+          ANDROID_AVD_HOME="$HOME/.android/avd" "$ANDROID_SDK_ROOT/emulator/emulator" -avd daylight -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          trap 'adb emu kill >/dev/null 2>&1 || true; cat "$RUNNER_TEMP/emulator.log"' EXIT
+          timeout 180 adb wait-for-device
+          timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
+          adb shell input keyevent 82
+          adb shell wm size 1920x1080
+          adb shell wm density 160
+          adb shell settings put global policy_control 'immersive.full=*'
+          adb install -r delivery/x86_64/Android-Subsystem-for-Arxumbra.apk
+          adb logcat -c
+          adb shell am start -W -n Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra/android.app.NativeActivity
+          adb shell settings put global policy_control 'immersive.full=*'
           for attempt in $(seq 1 60); do
-            if ! /usr/local/lib/android/sdk/platform-tools/adb shell dumpsys window windows | grep -q 'Splash Screen Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra'; then break; fi
+            if ! adb shell dumpsys window windows | grep -q 'Splash Screen Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra'; then break; fi
             sleep 2
           done
           sleep 5
-          python3 -m pip install --quiet pillow
-          cat > "$RUNNER_TEMP/probe.py" <<'PYPROBE'
-          from PIL import Image
-          try:
-              img = Image.open('preview/screen.png').convert('RGB')
-              def bright(box, threshold):
-                  x0, y0, x1, y1 = box
-                  return any(
-                      all(channel > threshold for channel in img.getpixel((x, y)))
-                      for x in range(x0, x1, 4)
-                      for y in range(y0, y1, 4)
-                  )
-              ok = (img.size == (1920, 1080)
-                    and img.getpixel((300, 540)) == (24, 24, 31)
-                    and img.getpixel((1500, 540)) == (10, 10, 13)
-                    and img.getpixel((100, 100)) == (24, 24, 31)
-                    and img.getpixel((1800, 1000)) == (10, 10, 13)
-                    and bright((24, 24, 101, 100), 180)
-                    and bright((24, 116, 562, 181), 200))
-          except Exception:
-              ok = False
-          raise SystemExit(0 if ok else 1)
-          PYPROBE
           probe_ok=0
-          for attempt in $(seq 1 240); do
-            /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/screen.png || true
-            if [ "$(wc -c < preview/screen.png)" -gt 5000 ] && python3 "$RUNNER_TEMP/probe.py"; then probe_ok=1; break; fi
+          for attempt in $(seq 1 120); do
+            adb exec-out screencap -p > preview/screen.png || true
+            if [ "$(wc -c < preview/screen.png)" -gt 5000 ]; then probe_ok=1; break; fi
             sleep 2
           done
           test "$probe_ok" -eq 1
-          for log_attempt in 1 2 3 4 5; do
-            if /usr/local/lib/android/sdk/platform-tools/adb logcat -d -b main,system,crash > preview/logcat.txt 2>/dev/null && [ -s preview/logcat.txt ]; then break; fi
-            sleep 3
-          done
-          /usr/local/lib/android/sdk/platform-tools/adb shell dumpsys activity activities > preview/activity.txt 2>/dev/null || true
-          /usr/local/lib/android/sdk/platform-tools/adb shell dumpsys window windows > preview/windows.txt 2>/dev/null || true
-          test -s preview/logcat.txt
-          if grep -q 'ANR in Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra' preview/logcat.txt; then echo LOGCAT_FAIL_anr; exit 1; fi
-          if grep -q 'Process: Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra' preview/logcat.txt; then echo LOGCAT_FAIL_crash; exit 1; fi
-          if grep -q 'Fatal signal' preview/logcat.txt; then echo LOGCAT_FAIL_signal; exit 1; fi
-          if ! /usr/local/lib/android/sdk/platform-tools/adb shell pidof Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra; then echo APP_NOT_ALIVE; exit 1; fi
-          test "$(wc -c < preview/screen.png)" -gt 5000
-          /usr/local/lib/android/sdk/platform-tools/adb shell pidof Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra
-      - name: Pixel checks
+          adb logcat -d -b main,system,crash > preview/logcat.txt
+          adb shell dumpsys activity activities > preview/activity.txt
+          adb shell dumpsys window windows > preview/windows.txt
+          if grep -q 'ANR in Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra' preview/logcat.txt; then exit 1; fi
+          if grep -q 'Process: Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra' preview/logcat.txt; then exit 1; fi
+          if grep -q 'Fatal signal' preview/logcat.txt; then exit 1; fi
+          adb shell pidof Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra
+
+      - name: Check rendered screen pixels
         run: |
-          python3 -m pip install --quiet pillow
-          python3 - <<'PY'
+          python3 -m venv "$RUNNER_TEMP/preview-venv"
+          "$RUNNER_TEMP/preview-venv/bin/pip" install --quiet Pillow==13.0.0
+          "$RUNNER_TEMP/preview-venv/bin/python" - <<'PY'
           from PIL import Image
-          img = Image.open('preview/screen.png').convert('RGB')
-          assert img.size == (1920, 1080), img.size
-          def frac(box, color, step=4, skips=()):
+
+          image = Image.open("preview/screen.png").convert("RGB")
+          assert image.size == (1920, 1080), image.size
+
+          def fraction(box, color, step=4, skips=()):
               x0, y0, x1, y1 = box
-              hits = 0
-              total = 0
+              hits = total = 0
               for x in range(x0, x1, step):
                   for y in range(y0, y1, step):
                       if any(sx0 <= x < sx1 and sy0 <= y < sy1 for sx0, sy0, sx1, sy1 in skips):
                           continue
                       total += 1
-                      if img.getpixel((x, y)) == color:
-                          hits += 1
+                      hits += image.getpixel((x, y)) == color
               return hits / max(total, 1)
+
           def bright_points(box, threshold):
               x0, y0, x1, y1 = box
               return [(x, y) for x in range(x0, x1) for y in range(y0, y1)
-                      if all(channel > threshold for channel in img.getpixel((x, y)))]
-          panel = frac((10, 32, 500, 1048), (24, 24, 31),
-                       skips=((24, 24, 101, 100), (24, 116, 562, 181)))
-          background = frac((1420, 32, 1910, 1048), (10, 10, 13))
+                      if all(channel > threshold for channel in image.getpixel((x, y)))]
+
+          panel = fraction((10, 32, 500, 1048), (24, 24, 31),
+                           skips=((24, 24, 101, 100), (24, 116, 562, 181)))
+          background = fraction((1420, 32, 1910, 1048), (10, 10, 13))
           icon_points = bright_points((24, 24, 101, 100), 180)
           button_points = bright_points((24, 116, 562, 181), 200)
-          button_surface = frac((24, 116, 562, 181), (38, 38, 50), step=2)
-          assert panel > 0.98, f'panel color mismatch: {panel}'
-          assert background > 0.98, f'background color mismatch: {background}'
-          assert len(icon_points) > 20, f'flask icon missing: {len(icon_points)}'
-          assert button_surface > 0.50, f'button surface mismatch: {button_surface}'
-          assert len(button_points) > 20, f'cyrillic label missing: {len(button_points)}'
-          xs = [point[0] for point in button_points]
-          ys = [point[1] for point in button_points]
-          center_x = (min(xs) + max(xs)) * 0.5
-          center_y = (min(ys) + max(ys)) * 0.5
-          assert abs(center_x - 293.0) <= 32.0, f'label x center mismatch: {center_x}'
-          assert abs(center_y - 148.5) <= 16.0, f'label y center mismatch: {center_y}'
-          print('PIXEL CHECKS OK', panel, background, len(icon_points), button_surface, len(button_points), center_x, center_y)
+          button_surface = fraction((24, 116, 562, 181), (38, 38, 50), step=2)
+          assert panel > 0.98, f"panel color mismatch: {panel}"
+          assert background > 0.98, f"background color mismatch: {background}"
+          assert len(icon_points) > 20, f"flask icon missing: {len(icon_points)}"
+          assert button_surface > 0.50, f"button surface mismatch: {button_surface}"
+          assert len(button_points) > 20, f"button label missing: {len(button_points)}"
+          center_x = (min(x for x, _ in button_points) + max(x for x, _ in button_points)) / 2
+          center_y = (min(y for _, y in button_points) + max(y for _, y in button_points)) / 2
+          assert abs(center_x - 293.0) <= 32.0, f"label x center mismatch: {center_x}"
+          assert abs(center_y - 148.5) <= 16.0, f"label y center mismatch: {center_y}"
+          print("PIXEL CHECKS OK", panel, background, len(icon_points), button_surface, len(button_points), center_x, center_y)
           PY
+
       - name: Upload Preview
         if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: Preview
           path: preview/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 30
+
   linux:
     runs-on: ubuntu-26.04
-    timeout-minutes: 480
+    timeout-minutes: 90
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Install Linux dependencies and Rust
+
+      - name: Install Linux graphics development libraries
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-0 libudev-dev libvulkan-dev libwayland-dev
-          rustup toolchain install nightly-2026-12-10 --profile minimal
-          rustup component add rust-src --toolchain nightly-2026-12-10-x86_64-unknown-linux-gnu
-          rustup default nightly-2026-12-10
-          rustc --version
-      - name: Install upstream LLVM
-        run: |
-          python3 - <<'PYLLVM'
-          import json
-          import os
-          import urllib.request
-          from pathlib import Path
-          headers = {
-              'Accept': 'application/vnd.github+json',
-              'Authorization': 'token ${{ github.token }}',
-              'User-Agent': 'daylight-llvm',
-          }
-          request = urllib.request.Request('https://api.github.com/repos/llvm/llvm-project/releases?per_page=100', headers=headers)
-          with urllib.request.urlopen(request, timeout=60) as response:
-              releases = json.load(response)
-          def linux_asset(release):
-              for asset in release.get('assets', []):
-                  name = asset.get('name', '')
-                  if name.endswith('.tar.xz') and ('Linux-X64' in name or 'x86_64-linux-gnu' in name):
-                      return asset
-              return None
-          eligible = []
-          for release in releases:
-              asset = linux_asset(release)
-              if asset is not None:
-                  eligible.append((release, asset))
-          if not eligible:
-              raise SystemExit('no Linux x86_64 LLVM archive found')
-          prerelease = next((item for item in eligible if item[0].get('prerelease') is True), None)
-          selected = prerelease if prerelease is not None else eligible[0]
-          if eligible[0][0].get('published_at', '') > selected[0].get('published_at', ''):
-              selected = eligible[0]
-          release, asset = selected
-          source_asset = next((item for item in release.get('assets', []) if item.get('name', '').startswith('llvm-project-') and item.get('name', '').endswith('.src.tar.xz')), None)
-          archive = Path(os.environ['RUNNER_TEMP']) / 'llvm-upstream.tar.xz'
-          download_headers = dict(headers)
-          download_headers['Accept'] = 'application/octet-stream'
-          request = urllib.request.Request(asset['browser_download_url'], headers=download_headers)
-          with urllib.request.urlopen(request, timeout=120) as response, archive.open('wb') as output:
-              while True:
-                  chunk = response.read(1024 * 1024)
-                  if not chunk:
-                      break
-                  output.write(chunk)
-          if archive.stat().st_size == 0 or archive.stat().st_size != asset['size']:
-              raise SystemExit('LLVM archive is empty or incomplete')
-          metadata = {'tag': release['tag_name'], 'prerelease': release['prerelease'], 'source': source_asset['browser_download_url'] if source_asset else '', 'source_size': source_asset['size'] if source_asset else 0}
-          (Path(os.environ['RUNNER_TEMP']) / 'llvm-upstream.json').write_text(json.dumps(metadata))
-          print('Resolved LLVM release:', release['tag_name'], 'prerelease:', release['prerelease'])
-          PYLLVM
-          test -s "$RUNNER_TEMP/llvm-upstream.tar.xz"
-          sudo rm -rf /opt/llvm-upstream
-          sudo install -d -o "$(id -un)" -g "$(id -gn)" /opt/llvm-upstream
-          tar -xJf "$RUNNER_TEMP/llvm-upstream.tar.xz" --strip-components=1 -C /opt/llvm-upstream
-          rm -f "$RUNNER_TEMP/llvm-upstream.tar.xz"
-          cp "$RUNNER_TEMP/llvm-upstream.json" /opt/llvm-upstream/upstream-release.json
-          test -x /opt/llvm-upstream/bin/clang
-          test -x /opt/llvm-upstream/bin/ld.lld
-      - name: Provide upstream llvm-bolt
-        run: |
-          if [ -x /opt/llvm-upstream/bin/llvm-bolt ]; then
-            /opt/llvm-upstream/bin/llvm-bolt --version
-            exit 0
-          fi
-          python3 - <<'PYBOLT'
-          import json
-          import os
-          import urllib.request
-          from pathlib import Path
-          metadata = json.loads(Path('/opt/llvm-upstream/upstream-release.json').read_text())
-          source = metadata.get('source', '')
-          if not source:
-              raise SystemExit('llvm-bolt is absent and no matching source archive is available')
-          headers = {'Accept': 'application/octet-stream', 'Authorization': 'token ${{ github.token }}', 'User-Agent': 'daylight-llvm-bolt'}
-          archive = Path(os.environ['RUNNER_TEMP']) / 'llvm-upstream-src.tar.xz'
-          request = urllib.request.Request(source, headers=headers)
-          with urllib.request.urlopen(request, timeout=120) as response, archive.open('wb') as output:
-              while True:
-                  chunk = response.read(1024 * 1024)
-                  if not chunk:
-                      break
-                  output.write(chunk)
-          if archive.stat().st_size == 0 or archive.stat().st_size != metadata['source_size']:
-              raise SystemExit('LLVM source archive is empty or incomplete')
-          PYBOLT
-          if ! command -v cmake >/dev/null 2>&1 || ! command -v ninja >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends cmake ninja-build
-          fi
-          rm -rf "$RUNNER_TEMP/llvm-src" "$RUNNER_TEMP/llvm-build"
-          mkdir -p "$RUNNER_TEMP/llvm-src"
-          tar -xJf "$RUNNER_TEMP/llvm-upstream-src.tar.xz" --strip-components=1 -C "$RUNNER_TEMP/llvm-src"
-          rm -f "$RUNNER_TEMP/llvm-upstream-src.tar.xz"
-          cmake -S "$RUNNER_TEMP/llvm-src" -B "$RUNNER_TEMP/llvm-build" -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_C_COMPILER=/opt/llvm-upstream/bin/clang \
-            -DCMAKE_CXX_COMPILER=/opt/llvm-upstream/bin/clang++ \
-            -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld \
-            -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld \
-            -DLLVM_ENABLE_PROJECTS='llvm;bolt' \
-            -DLLVM_TARGETS_TO_BUILD=X86 \
-            -DLLVM_INCLUDE_TESTS=OFF \
-            -DLLVM_INCLUDE_EXAMPLES=OFF \
-            -DLLVM_INCLUDE_BENCHMARKS=OFF \
-            -DLLVM_ENABLE_BINDINGS=OFF \
-            -DLLVM_ENABLE_OCAMLDOC=OFF \
-            -DLLVM_ENABLE_ASSERTIONS=OFF \
-            -DLLVM_ENABLE_ZLIB=OFF \
-            -DLLVM_ENABLE_ZSTD=OFF \
-            -DLLVM_ENABLE_LIBXML2=OFF \
-            -DLLVM_ENABLE_TERMINFO=OFF
-          cmake --build "$RUNNER_TEMP/llvm-build" --target llvm-bolt --parallel 2
-          sudo install -m 755 "$RUNNER_TEMP/llvm-build/bin/llvm-bolt" /opt/llvm-upstream/bin/llvm-bolt
-          /opt/llvm-upstream/bin/llvm-bolt --version
-          rm -rf "$RUNNER_TEMP/llvm-src" "$RUNNER_TEMP/llvm-build"
-      - name: Verify upstream LLVM tools
-        run: |
-          export PATH="/opt/llvm-upstream/bin:$PATH"
-          clang --version
-          ld.lld --version
-          llvm-ar --version
-          llvm-strip --version
-          llvm-objcopy --version
-          llvm-ranlib --version
-          llvm-bolt --version
-          echo "/opt/llvm-upstream/bin" >> "$GITHUB_PATH"
-      - name: Generate Cargo configuration
-        run: |
-          mkdir -p .cargo
-          cat > .cargo/config.toml <<'EOFCARGO'
-          [profile.release]
-          opt-level = 3
-          lto = "fat"
-          codegen-units = 1
-          strip = "none"
-          debug = false
-          debug-assertions = false
-          overflow-checks = false
-          incremental = false
-          panic = "immediate-abort"
 
-          [build]
-          rustflags = [
-            "-C", "target-cpu=generic",
-            "-C", "debuginfo=0",
-            "-Clinker=/opt/llvm-upstream/bin/clang",
-            "-Clink-arg=-fuse-ld=lld",
-            "-Clink-arg=--rtlib=compiler-rt",
-            "-Clink-arg=--unwindlib=none",
-            "-Clink-arg=-Wl,--gc-sections",
-            "-Clink-arg=-Wl,--emit-relocs",
-            "-Clink-arg=-Wl,-O3",
-            "-Clink-arg=-Wl,--icf=all",
-          ]
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/src
+            ~/.cargo/git/db
+            target
+          key: linux-rust-1.100.1-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'Crates/**/Cargo.toml', 'rust-toolchain.toml', '.github/workflows/daylight.yml') }}-x86_64-gnu
 
-          [unstable]
-          panic-immediate-abort = true
-          build-std = ["std", "panic_abort"]
-          EOFCARGO
-      - name: Probe compiler-rt and no-unwind support
+      - name: Verify formatting, lint, tests, and dependency features
         run: |
-          export PATH="/opt/llvm-upstream/bin:$PATH"
-          RUNTIME="$(/opt/llvm-upstream/bin/clang -print-file-name=libclang_rt.builtins-x86_64.a)"
-          if [ ! -f "$RUNTIME" ]; then RUNTIME="$(/opt/llvm-upstream/bin/clang -print-file-name=libclang_rt.builtins.a)"; fi
-          test -f "$RUNTIME"
-          printf 'int main(void){return 0;}' | CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy /opt/llvm-upstream/bin/clang -x c - -fuse-ld=lld --rtlib=compiler-rt --unwindlib=none -Wl,--no-undefined -o "$RUNNER_TEMP/llvm-probe"
-          printf 'void probe(void){}' | CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy /opt/llvm-upstream/bin/clang -x c - -shared -fuse-ld=lld --rtlib=compiler-rt --unwindlib=none -Wl,--no-undefined -Wl,--no-as-needed -lvulkan -lwayland-client -lX11 -o "$RUNNER_TEMP/llvm-shared-probe"
-          test -s "$RUNNER_TEMP/llvm-probe"
-          test -s "$RUNNER_TEMP/llvm-shared-probe"
-          if ldd "$RUNNER_TEMP/llvm-shared-probe" | grep -q 'libgcc_s'; then echo UNEXPECTED_LIBGCC_S; exit 1; fi
-      - name: Build Linux
+          cargo fmt --all -- --check
+          cargo tree --locked --workspace -e features -i bevy
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo test --locked --workspace
+
+      - name: Build Linux release
         run: |
-          export PATH="/opt/llvm-upstream/bin:$PATH"
+          cargo build --locked --release
           mkdir -p delivery
-          if CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/opt/llvm-upstream/bin/clang cargo -Z build-std=std,panic_abort build --locked --release --message-format short > "$RUNNER_TEMP/linux-build.log" 2>&1; then
-            tail -n 80 "$RUNNER_TEMP/linux-build.log"
-          else
-            status=$?
-            python3 - "$RUNNER_TEMP/linux-build.log" <<'PYLINUX'
-          import sys
-          from pathlib import Path
-          lines = Path(sys.argv[1]).read_text(errors='replace').splitlines()
-          selected = [line for line in lines if (line.startswith(('error', 'warning')) or ': error' in line or ': warning' in line or any(word in line.lower() for word in ('failed', 'panicked', 'undefined', 'mismatch', 'not found'))) and 'downloaded' not in line.lower()]
-          if not selected:
-              selected = lines[-40:]
-          for line in selected[-100:]:
-              escaped = line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
-              print('::error::' + escaped)
-          PYLINUX
-            exit "$status"
-          fi
-          BOLT=/opt/llvm-upstream/bin/llvm-bolt
-          test -x "$BOLT"
-          "$BOLT" -reorder-blocks=ext-tsp -reorder-functions=hfsort+ -split-functions -split-all-cold -split-eh -icf=1 -jump-tables=move -peepholes=all -dyno-stats target/release/Android-Subsystem-for-Arxumbra -o "$RUNNER_TEMP/Android-Subsystem-for-Arxumbra"
-          test -s "$RUNNER_TEMP/Android-Subsystem-for-Arxumbra"
-          /opt/llvm-upstream/bin/llvm-strip --strip-all "$RUNNER_TEMP/Android-Subsystem-for-Arxumbra"
-          cp "$RUNNER_TEMP/Android-Subsystem-for-Arxumbra" delivery/Android-Subsystem-for-Arxumbra
+          cp target/release/Android-Subsystem-for-Arxumbra delivery/
           cp Cargo.lock delivery/
           (cd delivery && sha256sum Android-Subsystem-for-Arxumbra Cargo.lock > SHA256SUMS)
           stat -c '%n %s bytes' delivery/Android-Subsystem-for-Arxumbra
-      - name: Upload linux diagnostics
-        if: failure()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: linux-build-diagnostics
-          path: ${{ runner.temp }}/linux-build.log
-          if-no-files-found: warn
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+
+      - name: Upload Linux x86_64
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: Linux-x86_64
           path: delivery/

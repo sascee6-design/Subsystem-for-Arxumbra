@@ -229,8 +229,7 @@ const fn codepoint(bytes: &[u8], index: &mut usize) -> u32 {
         bytes[*index - 1] as u32
     } else if bytes[*index] & 0xE0 == 0xC0 && *index + 1 < bytes.len() {
         *index += 2;
-        (((bytes[*index - 2] & 0x1F) as u32) << 6)
-            | (bytes[*index - 1] & 0x3F) as u32
+        (((bytes[*index - 2] & 0x1F) as u32) << 6) | (bytes[*index - 1] & 0x3F) as u32
     } else if bytes[*index] & 0xF0 == 0xE0 && *index + 2 < bytes.len() {
         *index += 3;
         (((bytes[*index - 3] & 0x0F) as u32) << 12)
@@ -264,10 +263,11 @@ const fn char_count(text: &str) -> usize {
 
 #[inline(always)]
 pub const fn text_width(text: &str) -> u32 {
-    if char_count(text) == 0 {
+    let count = char_count(text);
+    if count == 0 {
         GLYPH_ADVANCE as u32
     } else {
-        (char_count(text) * GLYPH_ADVANCE) as u32
+        (count * GLYPH_ADVANCE) as u32
     }
 }
 
@@ -278,24 +278,25 @@ pub const fn rasterized_len(text: &str) -> usize {
 
 #[inline(always)]
 const fn rasterize_rows<const N: usize>(
-    text: &str,
     mut data: [u8; N],
+    width: usize,
     char_index: usize,
-    codepoint_value: u32,
-    mut y: usize,
-    mut x: usize,
+    rows: [u8; 7],
 ) -> [u8; N] {
+    let mut y = 0;
     while y < GLYPH_HEIGHT {
+        let mut x = 0;
+        let row_offset = (y * width + char_index * GLYPH_ADVANCE) * 4;
         while x < GLYPH_WIDTH {
-            if glyph(codepoint_value)[y] & (1u8 << (GLYPH_WIDTH - 1 - x)) != 0 {
-                data[(y * text_width(text) as usize + char_index * GLYPH_ADVANCE + x) * 4] = 255;
-                data[(y * text_width(text) as usize + char_index * GLYPH_ADVANCE + x) * 4 + 1] = 255;
-                data[(y * text_width(text) as usize + char_index * GLYPH_ADVANCE + x) * 4 + 2] = 255;
-                data[(y * text_width(text) as usize + char_index * GLYPH_ADVANCE + x) * 4 + 3] = 255;
+            if rows[y] & (1u8 << (GLYPH_WIDTH - 1 - x)) != 0 {
+                let pixel_offset = row_offset + x * 4;
+                data[pixel_offset] = 255;
+                data[pixel_offset + 1] = 255;
+                data[pixel_offset + 2] = 255;
+                data[pixel_offset + 3] = 255;
             }
             x += 1;
         }
-        x = 0;
         y += 1;
     }
     data
@@ -308,15 +309,10 @@ const fn rasterize_fixed_inner<const N: usize>(
     mut byte_index: usize,
     mut char_index: usize,
 ) -> [u8; N] {
+    let width = text_width(text) as usize;
     while byte_index < text.as_bytes().len() {
-        data = rasterize_rows::<N>(
-            text,
-            data,
-            char_index,
-            codepoint(text.as_bytes(), &mut byte_index),
-            0,
-            0,
-        );
+        let value = codepoint(text.as_bytes(), &mut byte_index);
+        data = rasterize_rows::<N>(data, width, char_index, glyph(value));
         char_index += 1;
     }
     data
@@ -341,4 +337,34 @@ pub fn image_from_raster(raster: &GlyphRaster) -> Image {
         TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::RENDER_WORLD,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{glyph, rasterize_fixed, rasterized_len, text_width};
+
+    #[test]
+    fn rasterizes_utf8_text_by_codepoint() {
+        const TEXT: &str = "тест";
+        const DATA: [u8; rasterized_len(TEXT)] = rasterize_fixed(TEXT);
+
+        assert_eq!(text_width(TEXT), 24);
+        assert_eq!(DATA.len(), 24 * 7 * 4);
+        assert!(
+            DATA.chunks_exact(4)
+                .any(|pixel| pixel.iter().all(|&channel| channel == 255))
+        );
+    }
+
+    #[test]
+    fn glyph_lookup_preserves_ascii_and_cyrillic_tables() {
+        assert_eq!(
+            glyph('A' as u32),
+            [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11]
+        );
+        assert_eq!(
+            glyph('я' as u32),
+            [0x0F, 0x01, 0x01, 0x0F, 0x11, 0x11, 0x0E]
+        );
+    }
 }

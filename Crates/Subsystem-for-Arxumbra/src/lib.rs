@@ -5,9 +5,9 @@ pub mod glyphs;
 
 use bevy::asset::{AssetId, RenderAssetUsages};
 use bevy::image::Image;
+use bevy::input::ButtonState;
 use bevy::input::mouse::{MouseButton, MouseButtonInput};
 use bevy::input::touch::{TouchInput, TouchPhase};
-use bevy::input::ButtonState;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::window::{CursorMoved, MonitorSelection, PrimaryWindow, WindowMode, WindowResized};
@@ -79,47 +79,45 @@ struct PointerState {
 }
 
 #[inline(always)]
-const fn digit(byte: u8) -> bool {
-    byte >= b'0' && byte <= b'9'
+const fn hex_nibble(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
 }
 
 #[inline(always)]
-const fn upper(byte: u8) -> bool {
-    byte >= b'A' && byte <= b'F'
-}
-
-#[inline(always)]
-const fn lower(byte: u8) -> bool {
-    byte >= b'a' && byte <= b'f'
-}
-
-#[inline(always)]
-const fn nibble(byte: u8) -> u16 {
-    (digit(byte) as u16) * (byte.wrapping_sub(b'0') as u16)
-        + (upper(byte) as u16) * (byte.wrapping_sub(b'A' - 10) as u16)
-        + (lower(byte) as u16) * (byte.wrapping_sub(b'a' - 10) as u16)
-        + (1 - (digit(byte) || upper(byte) || lower(byte)) as u16) * 65535
-}
-
-#[inline(always)]
-const fn rgb_gate(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8) -> u8 {
-    (((nibble(a) | nibble(b) | nibble(c) | nibble(d) | nibble(e) | nibble(f)) >> 4) == 0) as u8
-}
-
-#[inline(always)]
-const fn rgb_byte(high: u8, low: u8) -> u8 {
-    (((nibble(high) << 4) | nibble(low)) & 255) as u8
+const fn rgb_channel(high: u8, low: u8) -> Option<f32> {
+    match (hex_nibble(high), hex_nibble(low)) {
+        (Some(high), Some(low)) => Some(((high << 4 | low) as f32) / 255.0),
+        _ => None,
+    }
 }
 
 #[inline(always)]
 pub const fn parse_rgb(src: &str) -> PackedRgb {
-    match src.as_bytes() {
-        [a, b, c, d, e, f] => PackedRgb {
-            r: ((rgb_gate(*a, *b, *c, *d, *e, *f) * rgb_byte(*a, *b)) as f32) / 255.0,
-            g: ((rgb_gate(*a, *b, *c, *d, *e, *f) * rgb_byte(*c, *d)) as f32) / 255.0,
-            b: ((rgb_gate(*a, *b, *c, *d, *e, *f) * rgb_byte(*e, *f)) as f32) / 255.0,
+    let bytes = src.as_bytes();
+    if bytes.len() != 6 {
+        return PackedRgb {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+        };
+    }
+
+    match (
+        rgb_channel(bytes[0], bytes[1]),
+        rgb_channel(bytes[2], bytes[3]),
+        rgb_channel(bytes[4], bytes[5]),
+    ) {
+        (Some(r), Some(g), Some(b)) => PackedRgb { r, g, b },
+        _ => PackedRgb {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
         },
-        _ => PackedRgb { r: 0.0, g: 0.0, b: 0.0 },
     }
 }
 
@@ -201,36 +199,36 @@ fn finish_spawn(
             pressed: false,
         });
     }
-    (|(wx, wy, sw, sh): (f32, f32, f32, f32)| {
-        if !blueprint.text.is_empty() {
-            entity.commands().spawn((
-                Sprite {
-                    image: images.add(glyphs::image_from_raster(blueprint.text_image)),
-                    texture_atlas: None,
-                    color: Color::srgb(
-                        blueprint.text_color.r,
-                        blueprint.text_color.g,
-                        blueprint.text_color.b,
-                    ),
-                    flip_x: false,
-                    flip_y: false,
-                    custom_size: Some(text_size(blueprint)),
-                    rect: None,
-                    image_mode: SpriteImageMode::Auto,
-                    alpha_mode: bevy::sprite::SpriteAlphaMode::Blend,
-                },
-                Transform::from_xyz(
-                    wx + sw * 0.5 - window_width * 0.5,
-                    window_height * 0.5 - (wy + sh * 0.5),
-                    idx as f32 + 0.5,
-                ),
-                Rect(blueprint.rect),
-                TextSprite {
-                    size: text_size(blueprint),
-                },
-            ));
-        }
-    })(projected);
+    if blueprint.text.is_empty() {
+        return;
+    }
+
+    let (x, y, width, height) = projected;
+    let size = text_size(blueprint);
+    entity.commands().spawn((
+        Sprite {
+            image: images.add(glyphs::image_from_raster(blueprint.text_image)),
+            texture_atlas: None,
+            color: Color::srgb(
+                blueprint.text_color.r,
+                blueprint.text_color.g,
+                blueprint.text_color.b,
+            ),
+            flip_x: false,
+            flip_y: false,
+            custom_size: Some(size),
+            rect: None,
+            image_mode: SpriteImageMode::Auto,
+            alpha_mode: bevy::sprite::SpriteAlphaMode::Blend,
+        },
+        Transform::from_xyz(
+            x + width * 0.5 - window_width * 0.5,
+            window_height * 0.5 - (y + height * 0.5),
+            idx as f32 + 0.5,
+        ),
+        Rect(blueprint.rect),
+        TextSprite { size },
+    ));
 }
 
 #[inline(always)]
@@ -240,60 +238,68 @@ fn spawn_all(
     windows: Query<&Window, With<PrimaryWindow>>,
     mut images: ResMut<bevy::asset::Assets<Image>>,
 ) {
-    commands.spawn((Camera2d, bevy::core_pipeline::tonemapping::Tonemapping::None));
-    windows.iter().for_each(|window| {
-        scene.0.iter().for_each(|world| {
-            world.spawns.iter().enumerate().map(|(idx, &i)| (idx, &world.sprites[i])).for_each(|(idx, blueprint)| {
-                (|(wx, wy, sw, sh): (f32, f32, f32, f32)| {
-                    finish_spawn(
-                        commands.spawn((
-                            Sprite {
-                                image: if blueprint.icon.is_empty() {
-                                    default_image()
-                                } else {
-                                    images.add(Image::new(
-                                        Extent3d {
-                                            width: 64,
-                                            height: 64,
-                                            depth_or_array_layers: 1,
-                                        },
-                                        TextureDimension::D2,
-                                        blueprint.icon.to_vec(),
-                                        TextureFormat::Rgba8UnormSrgb,
-                                        RenderAssetUsages::RENDER_WORLD,
-                                    ))
-                                },
-                                texture_atlas: None,
-                                color: Color::srgb(
-                                    blueprint.color.r,
-                                    blueprint.color.g,
-                                    blueprint.color.b,
-                                ),
-                                flip_x: false,
-                                flip_y: false,
-                                custom_size: Some(Vec2::new(sw, sh)),
-                                rect: None,
-                                image_mode: SpriteImageMode::Auto,
-                                alpha_mode: bevy::sprite::SpriteAlphaMode::Blend,
-                            },
-                            Transform::from_xyz(
-                                wx + sw * 0.5 - window.width() * 0.5,
-                                window.height() * 0.5 - (wy + sh * 0.5),
-                                idx as f32,
+    commands.spawn((
+        Camera2d,
+        bevy::core_pipeline::tonemapping::Tonemapping::None,
+    ));
+
+    for window in &windows {
+        for world in scene.0 {
+            for (idx, &sprite_index) in world.spawns.iter().enumerate() {
+                let blueprint = &world.sprites[sprite_index];
+                let (x, y, width, height) =
+                    project(blueprint.rect, window.width(), window.height());
+                let image = if blueprint.icon.is_empty() {
+                    default_image()
+                } else {
+                    images.add(Image::new(
+                        Extent3d {
+                            width: 64,
+                            height: 64,
+                            depth_or_array_layers: 1,
+                        },
+                        TextureDimension::D2,
+                        blueprint.icon.to_vec(),
+                        TextureFormat::Rgba8UnormSrgb,
+                        RenderAssetUsages::RENDER_WORLD,
+                    ))
+                };
+                let transform = Transform::from_xyz(
+                    x + width * 0.5 - window.width() * 0.5,
+                    window.height() * 0.5 - (y + height * 0.5),
+                    idx as f32,
+                );
+
+                finish_spawn(
+                    commands.spawn((
+                        Sprite {
+                            image,
+                            texture_atlas: None,
+                            color: Color::srgb(
+                                blueprint.color.r,
+                                blueprint.color.g,
+                                blueprint.color.b,
                             ),
-                            Rect(blueprint.rect),
-                        )),
-                        &mut images,
-                        blueprint,
-                        idx,
-                        window.width(),
-                        window.height(),
-                        (wx, wy, sw, sh),
-                    );
-                })(project(blueprint.rect, window.width(), window.height()));
-            });
-        });
-    });
+                            flip_x: false,
+                            flip_y: false,
+                            custom_size: Some(Vec2::new(width, height)),
+                            rect: None,
+                            image_mode: SpriteImageMode::Auto,
+                            alpha_mode: bevy::sprite::SpriteAlphaMode::Blend,
+                        },
+                        transform,
+                        Rect(blueprint.rect),
+                    )),
+                    &mut images,
+                    blueprint,
+                    idx,
+                    window.width(),
+                    window.height(),
+                    (x, y, width, height),
+                );
+            }
+        }
+    }
 }
 
 #[inline(always)]
@@ -301,18 +307,16 @@ fn resize(
     mut events: MessageReader<WindowResized>,
     mut sprites: Query<(&Rect, &mut Sprite, &mut Transform, Option<&TextSprite>)>,
 ) {
-    events.read().for_each(|event| {
-        sprites.iter_mut().for_each(|(rect, mut sprite, mut transform, text)| {
-            (|(wx, wy, sw, sh): (f32, f32, f32, f32)| {
-                match text {
-                    Some(text) => sprite.custom_size = Some(text.size),
-                    None => sprite.custom_size = Some(Vec2::new(sw, sh)),
-                }
-                transform.translation.x = wx + sw * 0.5 - event.width * 0.5;
-                transform.translation.y = event.height * 0.5 - (wy + sh * 0.5);
-            })(project(rect.0, event.width, event.height));
-        });
-    });
+    let Some(event) = events.read().last() else {
+        return;
+    };
+
+    for (rect, mut sprite, mut transform, text) in &mut sprites {
+        let (x, y, width, height) = project(rect.0, event.width, event.height);
+        sprite.custom_size = Some(text.map_or(Vec2::new(width, height), |text| text.size));
+        transform.translation.x = x + width * 0.5 - event.width * 0.5;
+        transform.translation.y = event.height * 0.5 - (y + height * 0.5);
+    }
 }
 
 #[inline(always)]
@@ -320,50 +324,69 @@ fn interact_clickable(
     mut cursor: MessageReader<CursorMoved>,
     mut mouse: MessageReader<MouseButtonInput>,
     mut touch: MessageReader<TouchInput>,
+    mut resized: MessageReader<WindowResized>,
     mut pointer: ResMut<PointerState>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut sprites: Query<(&Rect, &mut Clickable, &mut Sprite)>,
 ) {
-    cursor.read().for_each(|event| {
+    let mut changed = false;
+
+    for event in cursor.read() {
         pointer.position = event.position;
-    });
-    mouse.read().for_each(|event| {
+        changed = true;
+    }
+    for event in mouse.read() {
         if event.button == MouseButton::Left {
             pointer.pressed = event.state == ButtonState::Pressed;
+            changed = true;
         }
-    });
-    touch.read().for_each(|event| {
+    }
+    for event in touch.read() {
         pointer.position = event.position;
         pointer.pressed = matches!(event.phase, TouchPhase::Started | TouchPhase::Moved);
-    });
-    windows.iter().for_each(|window| {
-        sprites.iter_mut().for_each(|(rect, mut clickable, mut sprite)| {
-            (|(x, y, w, h): (f32, f32, f32, f32)| {
-                if pointer.position.x >= x
-                    && pointer.position.x < x + w
-                    && pointer.position.y >= y
-                    && pointer.position.y < y + h
-                {
-                    clickable.pressed = pointer.pressed;
-                    sprite.color = tint(
-                        clickable.base,
-                        if pointer.pressed { 0.72 } else { 1.18 },
-                    );
+        changed = true;
+    }
+    for _ in resized.read() {
+        changed = true;
+    }
+
+    if !changed {
+        return;
+    }
+
+    for window in &windows {
+        for (rect, mut clickable, mut sprite) in &mut sprites {
+            let (x, y, width, height) = project(rect.0, window.width(), window.height());
+            let hovered = pointer.position.x >= x
+                && pointer.position.x < x + width
+                && pointer.position.y >= y
+                && pointer.position.y < y + height;
+
+            clickable.pressed = hovered && pointer.pressed;
+            sprite.color = tint(
+                clickable.base,
+                if !hovered {
+                    1.0
+                } else if pointer.pressed {
+                    0.72
                 } else {
-                    clickable.pressed = false;
-                    sprite.color = tint(clickable.base, 1.0);
-                }
-            })(project(rect.0, window.width(), window.height()));
-        });
-    });
+                    1.18
+                },
+            );
+        }
+    }
 }
 
 #[inline(always)]
 fn winit_settings() -> bevy::winit::WinitSettings {
     #[cfg(target_os = "android")]
-    return bevy::winit::WinitSettings::game();
+    {
+        bevy::winit::WinitSettings::game()
+    }
     #[cfg(not(target_os = "android"))]
-    bevy::winit::WinitSettings::desktop_app()
+    {
+        bevy::winit::WinitSettings::desktop_app()
+    }
 }
 
 #[inline(always)]
@@ -400,15 +423,12 @@ pub fn run(worlds: &'static [WorldDesc]) {
             bevy::time::TimePlugin,
             bevy::transform::TransformPlugin,
             bevy::input::InputPlugin,
-            (|mut p: WindowPlugin| {
-                match p.primary_window.as_mut() {
-                    Some(w) => {
-                        w.mode = WindowMode::BorderlessFullscreen(MonitorSelection::Current);
-                        w.decorations = false;
-                    }
-                    None => {}
+            (|mut plugin: WindowPlugin| {
+                if let Some(window) = plugin.primary_window.as_mut() {
+                    window.mode = WindowMode::BorderlessFullscreen(MonitorSelection::Current);
+                    window.decorations = false;
                 }
-                p
+                plugin
             })(WindowPlugin::default()),
             bevy::asset::AssetPlugin {
                 file_path: String::from("assets"),
@@ -419,7 +439,9 @@ pub fn run(worlds: &'static [WorldDesc]) {
                 meta_check: bevy::asset::AssetMetaCheck::Always,
                 unapproved_path_mode: bevy::asset::UnapprovedPathMode::Forbid,
             },
-            bevy::winit::WinitPlugin { run_on_any_thread: false },
+            bevy::winit::WinitPlugin {
+                run_on_any_thread: false,
+            },
             bevy::a11y::AccessibilityPlugin,
             bevy::diagnostic::FrameCountPlugin,
         ))
@@ -445,6 +467,49 @@ pub fn run(worlds: &'static [WorldDesc]) {
         .add_systems(Startup, spawn_all)
         .add_systems(Update, (resize, interact_clickable).chain())
         .run();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PackedRgb, PercentageRect, parse_rgb, project};
+
+    #[test]
+    fn parses_rgb_hex_case_insensitively() {
+        let color = parse_rgb("aBcD09");
+        assert!((color.r - 171.0 / 255.0).abs() < f32::EPSILON);
+        assert!((color.g - 205.0 / 255.0).abs() < f32::EPSILON);
+        assert!((color.b - 9.0 / 255.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn invalid_rgb_values_fall_back_to_black() {
+        let black = PackedRgb {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+        };
+        for input in ["", "12345", "1234567", "12x456", "é0000"] {
+            let color = parse_rgb(input);
+            assert!((color.r - black.r).abs() < f32::EPSILON);
+            assert!((color.g - black.g).abs() < f32::EPSILON);
+            assert!((color.b - black.b).abs() < f32::EPSILON);
+        }
+    }
+
+    #[test]
+    fn projects_percentage_dimensions_without_scaling_offsets() {
+        let rect = PercentageRect {
+            x: 24.0,
+            y: 116.0,
+            w_factor: 0.28,
+            h_factor: 0.06,
+        };
+        let (x, y, width, height) = project(rect, 1920.0, 1080.0);
+        assert!((x - 24.0).abs() < f32::EPSILON);
+        assert!((y - 116.0).abs() < f32::EPSILON);
+        assert!((width - 537.6).abs() < 0.001);
+        assert!((height - 64.8).abs() < 0.001);
+    }
 }
 
 #[macro_export]
