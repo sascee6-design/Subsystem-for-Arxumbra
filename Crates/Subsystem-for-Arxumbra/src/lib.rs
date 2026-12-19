@@ -190,70 +190,80 @@ fn resize(
 pub fn run(worlds: &'static [WorldDesc]) {
     let mut window_plugin = WindowPlugin::default();
     if let Some(window) = window_plugin.primary_window.as_mut() {
-        window.mode = WindowMode::BorderlessFullscreen(MonitorSelection::Current);
-        window.decorations = false;
+        #[cfg(target_os = "android")]
+        {
+            window.mode = WindowMode::Windowed;
+            window.decorations = false;
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            window.mode = WindowMode::BorderlessFullscreen(MonitorSelection::Current);
+            window.decorations = false;
+        }
     }
     #[cfg(target_os = "android")]
     let winit_settings = bevy::winit::WinitSettings::game();
     #[cfg(not(target_os = "android"))]
     let winit_settings = bevy::winit::WinitSettings::desktop_app();
-    App::new()
-        .add_plugins((
-            bevy::app::TaskPoolPlugin {
-                task_pool_options: bevy::app::TaskPoolOptions {
-                    min_total_threads: 1,
-                    max_total_threads: usize::MAX,
-                    io: bevy::app::TaskPoolThreadAssignmentPolicy {
-                        min_threads: 1,
-                        max_threads: 4,
-                        percent: 0.25,
-                        on_thread_spawn: None,
-                        on_thread_destroy: None,
-                    },
-                    async_compute: bevy::app::TaskPoolThreadAssignmentPolicy {
-                        min_threads: 1,
-                        max_threads: 4,
-                        percent: 0.25,
-                        on_thread_spawn: None,
-                        on_thread_destroy: None,
-                    },
-                    compute: bevy::app::TaskPoolThreadAssignmentPolicy {
-                        min_threads: 1,
-                        max_threads: usize::MAX,
-                        percent: 1.0,
-                        on_thread_spawn: None,
-                        on_thread_destroy: None,
-                    },
+    let mut app = App::new();
+    app.add_plugins((
+        bevy::app::TaskPoolPlugin {
+            task_pool_options: bevy::app::TaskPoolOptions {
+                min_total_threads: 1,
+                max_total_threads: usize::MAX,
+                io: bevy::app::TaskPoolThreadAssignmentPolicy {
+                    min_threads: 1,
+                    max_threads: 4,
+                    percent: 0.25,
+                    on_thread_spawn: None,
+                    on_thread_destroy: None,
+                },
+                async_compute: bevy::app::TaskPoolThreadAssignmentPolicy {
+                    min_threads: 1,
+                    max_threads: 4,
+                    percent: 0.25,
+                    on_thread_spawn: None,
+                    on_thread_destroy: None,
+                },
+                compute: bevy::app::TaskPoolThreadAssignmentPolicy {
+                    min_threads: 1,
+                    max_threads: usize::MAX,
+                    percent: 1.0,
+                    on_thread_spawn: None,
+                    on_thread_destroy: None,
                 },
             },
-            bevy::time::TimePlugin,
-            bevy::transform::TransformPlugin,
-            window_plugin,
-            bevy::asset::AssetPlugin {
-                file_path: String::from("assets"),
-                processed_file_path: String::from("imported_assets/Default"),
-                watch_for_changes_override: None,
-                use_asset_processor_override: None,
-                mode: bevy::asset::AssetMode::Unprocessed,
-                meta_check: bevy::asset::AssetMetaCheck::Always,
-                unapproved_path_mode: bevy::asset::UnapprovedPathMode::Forbid,
-            },
-            bevy::winit::WinitPlugin { run_on_any_thread: false },
-            bevy::a11y::AccessibilityPlugin,
-        ))
-        .add_plugins((
-            bevy::render::RenderPlugin::default(),
-            bevy::image::ImagePlugin {
-                default_sampler: bevy::image::ImageSamplerDescriptor::nearest(),
-            },
-            bevy::mesh::MeshPlugin,
-            bevy::camera::CameraPlugin,
-            bevy::render::pipelined_rendering::PipelinedRenderingPlugin,
-            bevy::core_pipeline::CorePipelinePlugin,
-            bevy::sprite::SpritePlugin,
-            bevy::sprite_render::SpriteRenderPlugin,
-        ))
-        .insert_resource(winit_settings)
+        },
+        bevy::time::TimePlugin,
+        bevy::transform::TransformPlugin,
+        bevy::input::InputPlugin,
+        window_plugin,
+        bevy::asset::AssetPlugin {
+            file_path: String::from("assets"),
+            processed_file_path: String::from("imported_assets/Default"),
+            watch_for_changes_override: None,
+            use_asset_processor_override: None,
+            mode: bevy::asset::AssetMode::Unprocessed,
+            meta_check: bevy::asset::AssetMetaCheck::Never,
+            unapproved_path_mode: bevy::asset::UnapprovedPathMode::Forbid,
+        },
+        bevy::winit::WinitPlugin { run_on_any_thread: false },
+        bevy::a11y::AccessibilityPlugin,
+    ))
+    .add_plugins((
+        bevy::render::RenderPlugin::default(),
+        bevy::image::ImagePlugin {
+            default_sampler: bevy::image::ImageSamplerDescriptor::nearest(),
+        },
+        bevy::mesh::MeshPlugin,
+        bevy::camera::CameraPlugin,
+        bevy::core_pipeline::CorePipelinePlugin,
+        bevy::sprite::SpritePlugin,
+        bevy::sprite_render::SpriteRenderPlugin,
+    ));
+    #[cfg(not(target_os = "android"))]
+    app.add_plugins(bevy::render::pipelined_rendering::PipelinedRenderingPlugin);
+    app.insert_resource(winit_settings)
         .insert_resource(ClearColor(Color::srgb(0.0, 0.0, 0.0)))
         .insert_resource(Scene(worlds))
         .add_systems(Startup, spawn_all)
