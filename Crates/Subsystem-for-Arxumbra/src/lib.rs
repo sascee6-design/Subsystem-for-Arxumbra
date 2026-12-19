@@ -1,6 +1,8 @@
 pub use bevy;
 pub use bevy::prelude::bevy_main;
 pub use mimalloc::MiMalloc;
+
+#[path = "../../../src/glyphs.rs"]
 pub mod glyphs;
 
 use bevy::asset::{AssetId, RenderAssetUsages};
@@ -238,10 +240,7 @@ fn spawn_all(
     windows: Query<&Window, With<PrimaryWindow>>,
     mut images: ResMut<bevy::asset::Assets<Image>>,
 ) {
-    commands.spawn((
-        Camera2d,
-        bevy::core_pipeline::tonemapping::Tonemapping::None,
-    ));
+    commands.spawn((Camera2d, bevy::render::view::Tonemapping::None));
 
     for window in &windows {
         for world in scene.0 {
