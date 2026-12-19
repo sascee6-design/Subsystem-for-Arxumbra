@@ -2,17 +2,10 @@ name: Daylight
 on:
   push:
   workflow_dispatch:
-    inputs:
-      check_only:
-        description: Run only the build job
-        required: false
-        default: false
-        type: boolean
 permissions:
   contents: read
 jobs:
   emulator_check:
-    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.check_only }}
     runs-on: ubuntu-26.04
     timeout-minutes: 12
     steps:
@@ -275,27 +268,12 @@ jobs:
           printf '%s' '${{ secrets.ANDROID_KEYSTORE_BASE64 }}' | base64 --decode > "$RUNNER_TEMP/bevy-release.p12"
       - name: Compile, package and sign release APK
         run: |
-          if CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/27.3.13750724 \
+          CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/27.3.13750724 \
           CARGO_APK_RELEASE_KEYSTORE="$RUNNER_TEMP/bevy-release.p12" \
           CARGO_APK_RELEASE_KEYSTORE_PASSWORD='${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' \
-          CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=/opt/llvm-upstream/bin/clang cargo -Z build-std=std,panic_abort apk2 build --release --target aarch64-linux-android --lib > "$RUNNER_TEMP/apk-arm64.log" 2>&1; then
-            tail -n 40 "$RUNNER_TEMP/apk-arm64.log"
-          else
-            status=$?
-            tail -n 40 "$RUNNER_TEMP/apk-arm64.log" | while IFS= read -r line; do
-              line="${line//%/%25}"
-              printf '::error::%s\n' "$line"
-            done
-            exit "$status"
-          fi
+          CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=/opt/llvm-upstream/bin/clang cargo -Z build-std=std,panic_abort apk2 build --release --target aarch64-linux-android --lib
           APK="$PWD/target/release/apk/Android-Subsystem-for-Arxumbra.apk"
-          if [ ! -s "$APK" ]; then
-            printf '::error::Expected APK missing: %s\n' "$APK"
-            find target -type f -name '*.apk' -print | while IFS= read -r candidate; do
-              printf '::error::APK candidate: %s\n' "$candidate"
-            done
-            exit 1
-          fi
+          test -s "$APK"
           stat -c '%n %s bytes' "$APK"
       - name: Save arm64 APK
         run: |
@@ -303,38 +281,14 @@ jobs:
           cp target/release/apk/Android-Subsystem-for-Arxumbra.apk delivery/arm64/
       - name: Compile and sign Android x86_64 APK
         run: |
-          if CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/27.3.13750724 \
+          CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/27.3.13750724 \
           CARGO_APK_RELEASE_KEYSTORE="$RUNNER_TEMP/bevy-release.p12" \
           CARGO_APK_RELEASE_KEYSTORE_PASSWORD='${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' \
-          CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER=/opt/llvm-upstream/bin/clang cargo -Z build-std=std,panic_abort apk2 build --release --target x86_64-linux-android --lib > "$RUNNER_TEMP/apk-x86_64.log" 2>&1; then
-            tail -n 40 "$RUNNER_TEMP/apk-x86_64.log"
-          else
-            status=$?
-            tail -n 40 "$RUNNER_TEMP/apk-x86_64.log" | while IFS= read -r line; do
-              line="${line//%/%25}"
-              printf '::error::%s\n' "$line"
-            done
-            exit "$status"
-          fi
+          CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER=/opt/llvm-upstream/bin/clang cargo -Z build-std=std,panic_abort apk2 build --release --target x86_64-linux-android --lib
           APK="$PWD/target/release/apk/Android-Subsystem-for-Arxumbra.apk"
-          if [ ! -s "$APK" ]; then
-            printf '::error::Expected APK missing: %s\n' "$APK"
-            find target -type f -name '*.apk' -print | while IFS= read -r candidate; do
-              printf '::error::APK candidate: %s\n' "$candidate"
-            done
-            exit 1
-          fi
+          test -s "$APK"
           stat -c '%n %s bytes' "$APK"
           cp "$APK" delivery/x86_64/
-      - name: Upload APK diagnostics
-        if: failure()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: apk-build-diagnostics
-          path: |
-            ${{ runner.temp }}/apk-arm64.log
-            ${{ runner.temp }}/apk-x86_64.log
-          if-no-files-found: warn
       - name: Verify release APK signatures and checksums
         run: |
           test -s Cargo.lock
@@ -482,7 +436,6 @@ jobs:
           if-no-files-found: error
           retention-days: 30
   linux:
-    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.check_only }}
     runs-on: ubuntu-26.04
     timeout-minutes: 480
     steps:
