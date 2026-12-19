@@ -2,6 +2,8 @@
 name = "Subsystem-for-Arxumbra"
 version = "0.0.0"
 edition = "2024"
+publish = false
+autobins = false
 
 [lib]
 crate-type = ["rlib"]
