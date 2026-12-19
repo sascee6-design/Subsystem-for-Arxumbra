@@ -1,38 +1,13 @@
 pub use bevy;
 pub use bevy::prelude::bevy_main;
 pub use mimalloc::MiMalloc;
-#[path = "../../../src/glyphs.rs"]
-pub mod glyphs;
 
 use bevy::asset::{AssetId, RenderAssetUsages};
 use bevy::image::Image;
-use bevy::input::ButtonState;
-use bevy::input::mouse::{MouseButton, MouseButtonInput};
-use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use bevy::window::{CursorMoved, MonitorSelection, PrimaryWindow, WindowMode, WindowResized};
+use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode, WindowResized};
 use core::marker::PhantomData;
-
-#[repr(C, align(64))]
-#[derive(Clone, Copy)]
-pub struct SpriteBlueprint {
-    pub rect: PercentageRect,
-    pub color: PackedRgb,
-    pub text_color: PackedRgb,
-    pub name: &'static str,
-    pub text: &'static str,
-    pub icon: &'static [u8],
-    pub text_image: &'static glyphs::GlyphRaster,
-    pub click: bool,
-}
-
-#[repr(C)]
-#[derive(Component, Clone, Copy)]
-pub struct Clickable {
-    pub base: PackedRgb,
-    pub pressed: bool,
-}
 
 #[repr(C, align(16))]
 #[derive(Clone, Copy)]
@@ -53,6 +28,15 @@ pub struct PackedRgb {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct SpriteBlueprint {
+    pub rect: PercentageRect,
+    pub color: PackedRgb,
+    pub name: &'static str,
+    pub icon: &'static [u8],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct WorldDesc {
     pub sprites: &'static [SpriteBlueprint],
     pub spawns: &'static [usize],
@@ -65,19 +49,6 @@ struct Scene(&'static [WorldDesc]);
 #[repr(C)]
 #[derive(Component, Clone, Copy)]
 struct Rect(PercentageRect);
-
-#[repr(C)]
-#[derive(Component, Clone, Copy)]
-struct TextSprite {
-    size: Vec2,
-}
-
-#[repr(C)]
-#[derive(Resource)]
-struct PointerState {
-    position: Vec2,
-    pressed: bool,
-}
 
 #[inline(always)]
 const fn hex_nibble(b: u8) -> Option<u8> {
@@ -146,15 +117,6 @@ pub fn project(rect: PercentageRect, win_w: f32, win_h: f32) -> (f32, f32, f32, 
 }
 
 #[inline(always)]
-fn tint(base: PackedRgb, factor: f32) -> Color {
-    Color::srgb(
-        (base.r * factor).min(1.0),
-        (base.g * factor).min(1.0),
-        (base.b * factor).min(1.0),
-    )
-}
-
-#[inline(always)]
 fn spawn_all(
     mut commands: Commands,
     scene: Res<Scene>,
@@ -169,9 +131,6 @@ fn spawn_all(
             for (idx, &sprite_index) in world.spawns.iter().enumerate() {
                 let bp = &world.sprites[sprite_index];
                 let (x, y, width, height) = project(bp.rect, win_w, win_h);
-                let z = idx as f32;
-                let tx = x + width * 0.5 - half_w;
-                let ty = half_h - (y + height * 0.5);
                 let image = if bp.icon.is_empty() {
                     Handle::Uuid(AssetId::<Image>::DEFAULT_UUID, PhantomData)
                 } else {
@@ -183,7 +142,7 @@ fn spawn_all(
                         RenderAssetUsages::RENDER_WORLD,
                     ))
                 };
-                let mut entity = commands.spawn((
+                commands.spawn((
                     Sprite {
                         image,
                         texture_atlas: None,
@@ -195,34 +154,13 @@ fn spawn_all(
                         image_mode: SpriteImageMode::Auto,
                         alpha_mode: bevy::sprite::SpriteAlphaMode::Blend,
                     },
-                    Transform::from_xyz(tx, ty, z),
+                    Transform::from_xyz(
+                        x + width * 0.5 - half_w,
+                        half_h - (y + height * 0.5),
+                        idx as f32,
+                    ),
                     Rect(bp.rect),
                 ));
-                if bp.click {
-                    entity.insert(Clickable { base: bp.color, pressed: false });
-                }
-                if !bp.text.is_empty() {
-                    let size = Vec2::new(
-                        bp.text_image.width as f32 * glyphs::TEXT_SCALE,
-                        bp.text_image.height as f32 * glyphs::TEXT_SCALE,
-                    );
-                    commands.spawn((
-                        Sprite {
-                            image: images.add(glyphs::image_from_raster(bp.text_image)),
-                            texture_atlas: None,
-                            color: Color::srgb(bp.text_color.r, bp.text_color.g, bp.text_color.b),
-                            flip_x: false,
-                            flip_y: false,
-                            custom_size: Some(size),
-                            rect: None,
-                            image_mode: SpriteImageMode::Auto,
-                            alpha_mode: bevy::sprite::SpriteAlphaMode::Blend,
-                        },
-                        Transform::from_xyz(tx, ty, z + 0.5),
-                        Rect(bp.rect),
-                        TextSprite { size },
-                    ));
-                }
             }
         }
     }
@@ -231,63 +169,18 @@ fn spawn_all(
 #[inline(always)]
 fn resize(
     mut events: MessageReader<WindowResized>,
-    mut sprites: Query<(&Rect, &mut Sprite, &mut Transform, Option<&TextSprite>)>,
+    mut sprites: Query<(&Rect, &mut Sprite, &mut Transform)>,
 ) {
     let Some(event) = events.read().last() else {
         return;
     };
     let (win_w, win_h) = (event.width, event.height);
     let (half_w, half_h) = (win_w * 0.5, win_h * 0.5);
-    for (rect, mut sprite, mut transform, text) in &mut sprites {
+    for (rect, mut sprite, mut transform) in &mut sprites {
         let (x, y, width, height) = project(rect.0, win_w, win_h);
-        sprite.custom_size = Some(text.map_or(Vec2::new(width, height), |t| t.size));
+        sprite.custom_size = Some(Vec2::new(width, height));
         transform.translation.x = x + width * 0.5 - half_w;
         transform.translation.y = half_h - (y + height * 0.5);
-    }
-}
-
-#[inline(always)]
-fn interact_clickable(
-    mut cursor: MessageReader<CursorMoved>,
-    mut mouse: MessageReader<MouseButtonInput>,
-    mut touch: MessageReader<TouchInput>,
-    mut resized: MessageReader<WindowResized>,
-    mut pointer: ResMut<PointerState>,
-    windows: Query<&Window, With<PrimaryWindow>>,
-    mut sprites: Query<(&Rect, &mut Clickable, &mut Sprite)>,
-) {
-    let mut changed = false;
-    for event in cursor.read() {
-        pointer.position = event.position;
-        changed = true;
-    }
-    for event in mouse.read() {
-        if event.button == MouseButton::Left {
-            pointer.pressed = event.state == ButtonState::Pressed;
-            changed = true;
-        }
-    }
-    for event in touch.read() {
-        pointer.position = event.position;
-        pointer.pressed = matches!(event.phase, TouchPhase::Started | TouchPhase::Moved);
-        changed = true;
-    }
-    changed |= resized.read().next().is_some();
-    if !changed {
-        return;
-    }
-    let (px, py, pressed) = (pointer.position.x, pointer.position.y, pointer.pressed);
-    for window in &windows {
-        let (win_w, win_h) = (window.width(), window.height());
-        for (rect, mut clickable, mut sprite) in &mut sprites {
-            let (x, y, width, height) = project(rect.0, win_w, win_h);
-            let hovered = px >= x && px < x + width && py >= y && py < y + height;
-            clickable.pressed = hovered & pressed;
-            sprite.color = tint(
-                clickable.base,
-                if !hovered { 1.0 } else if pressed { 0.72 } else { 1.18 },
-            );
-        }
     }
 }
 
@@ -333,7 +226,6 @@ pub fn run(worlds: &'static [WorldDesc]) {
             },
             bevy::time::TimePlugin,
             bevy::transform::TransformPlugin,
-            bevy::input::InputPlugin,
             window_plugin,
             bevy::asset::AssetPlugin {
                 file_path: String::from("assets"),
@@ -362,9 +254,8 @@ pub fn run(worlds: &'static [WorldDesc]) {
         .insert_resource(winit_settings)
         .insert_resource(ClearColor(Color::srgb(0.0, 0.0, 0.0)))
         .insert_resource(Scene(worlds))
-        .insert_resource(PointerState { position: Vec2::ZERO, pressed: false })
         .add_systems(Startup, spawn_all)
-        .add_systems(Update, (resize, interact_clickable).chain())
+        .add_systems(Update, resize)
         .run();
 }
 
@@ -372,18 +263,6 @@ pub fn run(worlds: &'static [WorldDesc]) {
 macro_rules! bootstrap {
     (@icon ()) => { &[] };
     (@icon ($icon:expr)) => { $icon };
-    (@click ()) => { false };
-    (@click ($click:expr)) => { $click };
-    (@text ()) => { "" };
-    (@text ($text:literal)) => { $text };
-    (@text_image ()) => { $crate::bootstrap!(@text_image ("")) };
-    (@text_image ($text:literal)) => {{
-        const RASTER_DATA: [u8; $crate::glyphs::rasterized_len($text)] = $crate::glyphs::rasterize_fixed($text);
-        const RASTER: $crate::glyphs::GlyphRaster = $crate::glyphs::GlyphRaster::new($text, &RASTER_DATA);
-        &RASTER
-    }};
-    (@text_color ()) => { $crate::parse_rgb("FFFFFF") };
-    (@text_color ($color:tt)) => { $crate::parse_rgb(stringify!($color)) };
     (@done ($($worlds:tt)*)) => {
         #[global_allocator]
         static ALLOCATOR: $crate::MiMalloc = $crate::MiMalloc;
@@ -410,7 +289,7 @@ macro_rules! bootstrap {
     (@world ($($worlds:tt)*) ($($rest:tt)*) ($init_name:literal) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) (, $($body:tt)*)) => {
         $crate::bootstrap! { @world ($($worlds)*) ($($rest)*) ($init_name) ($($checks)*) ($($inits)*) ($($spawns)*) ($($body)*) }
     };
-    (@world ($($worlds:tt)*) ($($rest:tt)*) ($init_name:literal) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) (subsystem_for_arxumbra::sprite_initialization($sname:literal) { x: $x:expr, y: $y:expr, w: $w:expr, h: $h:expr, c: $color:tt $(, i: $icon:expr)? $(, click: $click:expr)? $(, t: $text:literal)? $(, tc: $text_color:tt)? $(,)? } $($body:tt)*)) => {
+    (@world ($($worlds:tt)*) ($($rest:tt)*) ($init_name:literal) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) (subsystem_for_arxumbra::sprite_initialization($sname:literal) { x: $x:expr, y: $y:expr, w: $w:expr, h: $h:expr, c: $color:tt $(, i: $icon:expr)? $(,)? } $($body:tt)*)) => {
         $crate::bootstrap! { @world ($($worlds)*) ($($rest)*) ($init_name)
             ($($checks)* const _: () = assert!((($w as f32) >= 0.0) && (($w as f32) <= 100.0) && (($h as f32) >= 0.0) && (($h as f32) <= 100.0));)
             ($($inits)* $crate::SpriteBlueprint {
@@ -418,10 +297,6 @@ macro_rules! bootstrap {
                 icon: $crate::bootstrap!(@icon ($($icon)?)),
                 rect: $crate::PercentageRect { x: ($x as f32), y: ($y as f32), w_factor: ($w as f32) * 0.01, h_factor: ($h as f32) * 0.01 },
                 color: $crate::parse_rgb(stringify!($color)),
-                text: $crate::bootstrap!(@text ($($text)?)),
-                text_image: $crate::bootstrap!(@text_image ($($text)?)),
-                text_color: $crate::bootstrap!(@text_color ($($text_color)?)),
-                click: $crate::bootstrap!(@click ($($click)?)),
             },)
             ($($spawns)*)
             ($($body)*) }
