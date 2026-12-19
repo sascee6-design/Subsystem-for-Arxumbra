@@ -19,7 +19,7 @@ name = "Android-Subsystem-for-Arxumbra"
 path = "src/main.rs"
 
 [dependencies]
-subsystem-for-arxumbra = { path = "Crates/Subsystem-for-Arxumbra" }
+Subsystem-for-Arxumbra = { path = "Crates/Subsystem-for-Arxumbra" }
 
 [package.metadata.android]
 package = "Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra"
