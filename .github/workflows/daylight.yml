@@ -158,6 +158,7 @@ jobs:
           /usr/local/lib/android/sdk/platform-tools/adb install -r delivery/x86_64/bevy-fullscreen.apk
           /usr/local/lib/android/sdk/platform-tools/adb logcat -c
           /usr/local/lib/android/sdk/platform-tools/adb shell am start -W -n com.sascee6.bevyfullscreen/android.app.NativeActivity
+          /usr/local/lib/android/sdk/platform-tools/adb shell settings put global policy_control 'immersive.full=*'
           for attempt in $(seq 1 60); do
             if ! /usr/local/lib/android/sdk/platform-tools/adb shell dumpsys window windows | grep -q 'Splash Screen com.sascee6.bevyfullscreen'; then break; fi
             sleep 2
@@ -186,11 +187,13 @@ jobs:
               ok = False
           raise SystemExit(0 if ok else 1)
           PYPROBE
+          probe_ok=0
           for attempt in $(seq 1 240); do
             /usr/local/lib/android/sdk/platform-tools/adb exec-out screencap -p > preview/screen.png || true
-            if [ "$(wc -c < preview/screen.png)" -gt 5000 ] && python3 "$RUNNER_TEMP/probe.py"; then break; fi
+            if [ "$(wc -c < preview/screen.png)" -gt 5000 ] && python3 "$RUNNER_TEMP/probe.py"; then probe_ok=1; break; fi
             sleep 2
           done
+          test "$probe_ok" -eq 1
           for log_attempt in 1 2 3 4 5; do
             if /usr/local/lib/android/sdk/platform-tools/adb logcat -d -b main,system,crash > preview/logcat.txt 2>/dev/null && [ -s preview/logcat.txt ]; then break; fi
             sleep 3
@@ -227,9 +230,9 @@ jobs:
               x0, y0, x1, y1 = box
               return [(x, y) for x in range(x0, x1) for y in range(y0, y1)
                       if all(channel > threshold for channel in img.getpixel((x, y)))]
-          panel = frac((0, 0, 639, 1080), (24, 24, 31),
+          panel = frac((10, 32, 500, 1048), (24, 24, 31),
                        skips=((24, 24, 101, 100), (24, 116, 562, 181)))
-          background = frac((640, 0, 1920, 1080), (10, 10, 13))
+          background = frac((1420, 32, 1910, 1048), (10, 10, 13))
           icon_points = bright_points((24, 24, 101, 100), 180)
           button_points = bright_points((24, 116, 562, 181), 200)
           button_surface = frac((24, 116, 562, 181), (38, 38, 50), step=2)

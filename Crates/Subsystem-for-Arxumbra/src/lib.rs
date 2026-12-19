@@ -22,6 +22,7 @@ pub struct SpriteBlueprint {
     pub rect: PercentageRect,
     pub color: PackedRgb,
     pub text: &'static str,
+    pub text_image: &'static glyphs::GlyphRaster,
     pub text_color: PackedRgb,
     pub click: bool,
 }
@@ -160,8 +161,11 @@ fn tint(base: PackedRgb, factor: f32) -> Color {
 }
 
 #[inline(always)]
-fn text_size(text: &str) -> Vec2 {
-    (|(width, height): (f32, f32)| Vec2::new(width, height))(glyphs::sprite_size(text))
+fn text_size(blueprint: &SpriteBlueprint) -> Vec2 {
+    Vec2::new(
+        blueprint.text_image.width as f32 * glyphs::TEXT_SCALE,
+        blueprint.text_image.height as f32 * glyphs::TEXT_SCALE,
+    )
 }
 
 #[inline(always)]
@@ -184,7 +188,7 @@ fn finish_spawn(
         if !blueprint.text.is_empty() {
             entity.commands().spawn((
                 Sprite {
-                    image: images.add(glyphs::image(blueprint.text)),
+                    image: images.add(glyphs::image_from_raster(blueprint.text_image)),
                     texture_atlas: None,
                     color: Color::srgb(
                         blueprint.text_color.r,
@@ -193,7 +197,7 @@ fn finish_spawn(
                     ),
                     flip_x: false,
                     flip_y: false,
-                    custom_size: Some(text_size(blueprint.text)),
+                    custom_size: Some(text_size(blueprint)),
                     rect: None,
                     image_mode: SpriteImageMode::Auto,
                     alpha_mode: bevy::sprite::SpriteAlphaMode::Blend,
@@ -205,7 +209,7 @@ fn finish_spawn(
                 ),
                 Rect(blueprint.rect),
                 TextSprite {
-                    size: text_size(blueprint.text),
+                    size: text_size(blueprint),
                 },
             ));
         }
@@ -219,7 +223,7 @@ fn spawn_all(
     windows: Query<&Window, With<PrimaryWindow>>,
     mut images: ResMut<bevy::asset::Assets<Image>>,
 ) {
-    commands.spawn(Camera2d);
+    commands.spawn((Camera2d, bevy::core_pipeline::tonemapping::Tonemapping::None));
     windows.iter().for_each(|window| {
         scene.0.iter().for_each(|world| {
             world.spawns.iter().enumerate().map(|(idx, &i)| (idx, &world.sprites[i])).for_each(|(idx, blueprint)| {
@@ -447,6 +451,16 @@ macro_rules! Bootstrap {
     (@text ($text:literal)) => {
         $text
     };
+    (@text_image ()) => {
+        $crate::Bootstrap!(@text_image (""))
+    };
+    (@text_image ($text:literal)) => {{
+        const RASTER_DATA: [u8; $crate::glyphs::rasterized_len($text)] =
+            $crate::glyphs::rasterize_fixed($text);
+        const RASTER: $crate::glyphs::GlyphRaster =
+            $crate::glyphs::GlyphRaster::new($text, &RASTER_DATA);
+        &RASTER
+    }};
     (@text_color ()) => {
         $crate::parse_rgb("FFFFFF")
     };
@@ -495,6 +509,7 @@ macro_rules! Bootstrap {
                 },
                 color: $crate::parse_rgb(stringify!($color)),
                 text: $crate::Bootstrap!(@text ($($text)?)),
+                text_image: $crate::Bootstrap!(@text_image ($($text)?)),
                 text_color: $crate::Bootstrap!(@text_color ($($text_color)?)),
                 click: $crate::Bootstrap!(@click ($($click)?)),
             },)

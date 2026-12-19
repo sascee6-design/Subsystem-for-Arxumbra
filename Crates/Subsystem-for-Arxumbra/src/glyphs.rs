@@ -182,73 +182,131 @@ pub const fn glyph(codepoint: u32) -> [u8; 7] {
     [0x1F, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1F]
 }
 
-struct Raster<'a> {
-    width: u32,
-    height: u32,
-    data: &'a mut [u8],
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct GlyphRaster {
+    pub width: u32,
+    pub height: u32,
+    pub data: &'static [u8],
 }
 
-impl<'a> Raster<'a> {
-    fn width(text: &str) -> u32 {
-        (text.chars().count().max(1) * GLYPH_ADVANCE) as u32
-    }
-
-    fn new(text: &str, data: &'a mut [u8]) -> Self {
+impl GlyphRaster {
+    pub const fn new(text: &str, data: &'static [u8]) -> Self {
         Self {
-            width: Self::width(text),
+            width: text_width(text),
             height: GLYPH_HEIGHT as u32,
             data,
         }
     }
 
-    fn draw(self, text: &str) -> Self {
-        for (index, character) in text.chars().enumerate() {
-            for (y, row) in glyph(character as u32).into_iter().enumerate() {
-                for x in 0..GLYPH_WIDTH {
-                    if row & (1u8 << (GLYPH_WIDTH - 1 - x)) != 0 {
-                        self.data[(y * self.width as usize + index * GLYPH_ADVANCE + x) * 4] = 255;
-                        self.data[(y * self.width as usize + index * GLYPH_ADVANCE + x) * 4 + 1] = 255;
-                        self.data[(y * self.width as usize + index * GLYPH_ADVANCE + x) * 4 + 2] = 255;
-                        self.data[(y * self.width as usize + index * GLYPH_ADVANCE + x) * 4 + 3] = 255;
-                    }
+    pub const fn len(&self) -> usize {
+        self.data.len()
+    }
+}
+
+const fn codepoint(bytes: &[u8], index: &mut usize) -> u32 {
+    let first = bytes[*index];
+    if first < 0x80 {
+        *index += 1;
+        first as u32
+    } else if first & 0xE0 == 0xC0 && *index + 1 < bytes.len() {
+        let second = bytes[*index + 1];
+        *index += 2;
+        (((first & 0x1F) as u32) << 6) | (second & 0x3F) as u32
+    } else if first & 0xF0 == 0xE0 && *index + 2 < bytes.len() {
+        let second = bytes[*index + 1];
+        let third = bytes[*index + 2];
+        *index += 3;
+        (((first & 0x0F) as u32) << 12)
+            | (((second & 0x3F) as u32) << 6)
+            | (third & 0x3F) as u32
+    } else if first & 0xF8 == 0xF0 && *index + 3 < bytes.len() {
+        let second = bytes[*index + 1];
+        let third = bytes[*index + 2];
+        let fourth = bytes[*index + 3];
+        *index += 4;
+        (((first & 0x07) as u32) << 18)
+            | (((second & 0x3F) as u32) << 12)
+            | (((third & 0x3F) as u32) << 6)
+            | (fourth & 0x3F) as u32
+    } else {
+        *index += 1;
+        0xFFFD
+    }
+}
+
+const fn char_count(text: &str) -> usize {
+    let bytes = text.as_bytes();
+    let mut index = 0usize;
+    let mut count = 0usize;
+    while index < bytes.len() {
+        codepoint(bytes, &mut index);
+        count += 1;
+    }
+    count
+}
+
+pub const fn text_width(text: &str) -> u32 {
+    let count = char_count(text);
+    if count == 0 {
+        GLYPH_ADVANCE as u32
+    } else {
+        (count * GLYPH_ADVANCE) as u32
+    }
+}
+
+pub const fn rasterized_len(text: &str) -> usize {
+    text_width(text) as usize * GLYPH_HEIGHT * 4
+}
+
+pub const fn rasterize_fixed<const N: usize>(text: &str) -> [u8; N] {
+    assert!(N == rasterized_len(text));
+    let mut data = [0; N];
+    let bytes = text.as_bytes();
+    let width = text_width(text) as usize;
+    let mut byte_index = 0usize;
+    let mut char_index = 0usize;
+    while byte_index < bytes.len() {
+        let rows = glyph(codepoint(bytes, &mut byte_index));
+        let mut y = 0usize;
+        while y < GLYPH_HEIGHT {
+            let row = rows[y];
+            let mut x = 0usize;
+            while x < GLYPH_WIDTH {
+                if row & (1u8 << (GLYPH_WIDTH - 1 - x)) != 0 {
+                    let offset = (y * width + char_index * GLYPH_ADVANCE + x) * 4;
+                    data[offset] = 255;
+                    data[offset + 1] = 255;
+                    data[offset + 2] = 255;
+                    data[offset + 3] = 255;
                 }
+                x += 1;
             }
+            y += 1;
         }
-        self
+        char_index += 1;
     }
-
-    fn finish(self) -> (u32, u32) {
-        (self.width, self.height)
-    }
+    data
 }
 
-pub fn rasterize(text: &str, data: &mut [u8]) -> (u32, u32) {
-    Raster::new(text, data).draw(text).finish()
-}
-
-pub fn dimensions(text: &str) -> (u32, u32) {
-    (Raster::width(text), GLYPH_HEIGHT as u32)
+pub const fn dimensions(text: &str) -> (u32, u32) {
+    (text_width(text), GLYPH_HEIGHT as u32)
 }
 
 pub fn sprite_size(text: &str) -> (f32, f32) {
     (|(width, height): (u32, u32)| (width as f32 * TEXT_SCALE, height as f32 * TEXT_SCALE))(dimensions(text))
 }
 
-fn image_from_data(text: &str, data: &mut Vec<u8>) -> Image {
-    rasterize(text, data);
+pub fn image_from_raster(raster: &GlyphRaster) -> Image {
     Image::new(
         Extent3d {
-            width: dimensions(text).0,
-            height: dimensions(text).1,
+            width: raster.width,
+            height: raster.height,
             depth_or_array_layers: 1,
         },
         TextureDimension::D2,
-        core::mem::replace(data, Vec::new()),
+        raster.data.to_vec(),
         TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::RENDER_WORLD,
     )
-}
-
-pub fn image(text: &str) -> Image {
-    image_from_data(text, &mut vec![0; dimensions(text).0 as usize * dimensions(text).1 as usize * 4])
 }
