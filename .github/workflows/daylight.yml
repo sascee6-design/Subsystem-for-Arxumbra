@@ -204,7 +204,20 @@ jobs:
           EOFCARGO
       - name: Check all targets
         run: |
-          CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/opt/llvm-upstream/bin/clang RUSTFLAGS="-D warnings" cargo check --all-targets
+          if CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/opt/llvm-upstream/bin/clang RUSTFLAGS="-D warnings" cargo check --all-targets --message-format short > "$RUNNER_TEMP/check.log" 2>&1; then
+            tail -n 80 "$RUNNER_TEMP/check.log"
+          else
+            status=$?
+            tail -n 300 "$RUNNER_TEMP/check.log"
+            exit "$status"
+          fi
+      - name: Upload build diagnostics
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: build-check-diagnostics
+          path: ${{ runner.temp }}/check.log
+          if-no-files-found: warn
       - name: Install APK packager
         run: |
           CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/opt/llvm-upstream/bin/clang cargo install cargo-apk2 --version 1.6.0 --locked
@@ -601,7 +614,13 @@ jobs:
         run: |
           export PATH="/opt/llvm-upstream/bin:$PATH"
           mkdir -p delivery
-          CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/opt/llvm-upstream/bin/clang cargo -Z build-std=std,panic_abort -Z build-std-features=panic_immediate_abort build --release
+          if CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/opt/llvm-upstream/bin/clang cargo -Z build-std=std,panic_abort -Z build-std-features=panic_immediate_abort build --release --message-format short > "$RUNNER_TEMP/linux-build.log" 2>&1; then
+            tail -n 80 "$RUNNER_TEMP/linux-build.log"
+          else
+            status=$?
+            tail -n 300 "$RUNNER_TEMP/linux-build.log"
+            exit "$status"
+          fi
           BOLT=/opt/llvm-upstream/bin/llvm-bolt
           test -x "$BOLT"
           "$BOLT" -reorder-blocks=ext-tsp -reorder-functions=hfsort+ -split-functions -split-all-cold -split-eh -icf=1 -jump-tables=move -peepholes=all -dyno-stats target/release/Android-Subsystem-for-Arxumbra -o "$RUNNER_TEMP/Android-Subsystem-for-Arxumbra"
@@ -611,6 +630,13 @@ jobs:
           cp Cargo.lock delivery/
           (cd delivery && sha256sum Android-Subsystem-for-Arxumbra Cargo.lock > SHA256SUMS)
           stat -c '%n %s bytes' delivery/Android-Subsystem-for-Arxumbra
+      - name: Upload linux diagnostics
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: linux-build-diagnostics
+          path: ${{ runner.temp }}/linux-build.log
+          if-no-files-found: warn
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: Linux-x86_64
