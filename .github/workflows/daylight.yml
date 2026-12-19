@@ -209,16 +209,16 @@ jobs:
           else
             status=$?
             python3 - "$RUNNER_TEMP/check.log" <<'PYDIAG'
-            import sys
-            from pathlib import Path
-            lines = Path(sys.argv[1]).read_text(errors='replace').splitlines()
-            selected = [line for line in lines if any(word in line.lower() for word in ('error', 'warning', 'failed', 'panicked', 'could not compile', 'undefined', 'mismatch', 'not found')) and 'downloaded' not in line.lower()]
-            if not selected:
-                selected = lines[-40:]
-            for line in selected[-100:]:
-                escaped = line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
-                print('::error::' + escaped)
-            PYDIAG
+          import sys
+          from pathlib import Path
+          lines = Path(sys.argv[1]).read_text(errors='replace').splitlines()
+          selected = [line for line in lines if any(word in line.lower() for word in ('error', 'warning', 'failed', 'panicked', 'could not compile', 'undefined', 'mismatch', 'not found')) and 'downloaded' not in line.lower()]
+          if not selected:
+              selected = lines[-40:]
+          for line in selected[-100:]:
+              escaped = line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print('::error::' + escaped)
+          PYDIAG
             exit "$status"
           fi
       - name: Upload build diagnostics
@@ -629,16 +629,16 @@ jobs:
           else
             status=$?
             python3 - "$RUNNER_TEMP/linux-build.log" <<'PYLINUX'
-            import sys
-            from pathlib import Path
-            lines = Path(sys.argv[1]).read_text(errors='replace').splitlines()
-            selected = [line for line in lines if any(word in line.lower() for word in ('error', 'warning', 'failed', 'panicked', 'could not compile', 'undefined', 'mismatch', 'not found')) and 'downloaded' not in line.lower()]
-            if not selected:
-                selected = lines[-40:]
-            for line in selected[-100:]:
-                escaped = line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
-                print('::error::' + escaped)
-            PYLINUX
+          import sys
+          from pathlib import Path
+          lines = Path(sys.argv[1]).read_text(errors='replace').splitlines()
+          selected = [line for line in lines if any(word in line.lower() for word in ('error', 'warning', 'failed', 'panicked', 'could not compile', 'undefined', 'mismatch', 'not found')) and 'downloaded' not in line.lower()]
+          if not selected:
+              selected = lines[-40:]
+          for line in selected[-100:]:
+              escaped = line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print('::error::' + escaped)
+          PYLINUX
             exit "$status"
           fi
           BOLT=/opt/llvm-upstream/bin/llvm-bolt
