@@ -1,3 +1,5 @@
+#![allow(non_snake_case)]
+
 pub use bevy;
 pub use bevy::prelude::bevy_main;
 pub use mimalloc::MiMalloc;
