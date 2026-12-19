@@ -190,12 +190,14 @@ jobs:
           debug-assertions = false
           overflow-checks = false
           incremental = false
-          panic = "immediate-abort"
+          panic = "abort"
 
           [build]
           rustflags = [
             "-C", "target-cpu=generic",
             "-C", "debuginfo=0",
+            "-Zunstable-options",
+            "-Cpanic=immediate-abort",
           ]
 
           [unstable]
@@ -203,7 +205,7 @@ jobs:
           EOFCARGO
       - name: Check all targets
         run: |
-          if CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/opt/llvm-upstream/bin/clang RUSTFLAGS="-D warnings" cargo check --all-targets --message-format short > "$RUNNER_TEMP/check.log" 2>&1; then
+          if CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/opt/llvm-upstream/bin/clang RUSTFLAGS="-D warnings -Zunstable-options -Cpanic=immediate-abort" cargo check --all-targets --message-format short > "$RUNNER_TEMP/check.log" 2>&1; then
             tail -n 80 "$RUNNER_TEMP/check.log"
           else
             status=$?
@@ -588,12 +590,14 @@ jobs:
           debug-assertions = false
           overflow-checks = false
           incremental = false
-          panic = "immediate-abort"
+          panic = "abort"
 
           [build]
           rustflags = [
             "-C", "target-cpu=generic",
             "-C", "debuginfo=0",
+            "-Zunstable-options",
+            "-Cpanic=immediate-abort",
             "-Clinker=/opt/llvm-upstream/bin/clang",
             "-Clink-arg=-fuse-ld=lld",
             "-Clink-arg=--rtlib=compiler-rt",
