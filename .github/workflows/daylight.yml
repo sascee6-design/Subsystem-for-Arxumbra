@@ -211,7 +211,7 @@ jobs:
           EOFCARGO
       - name: Check all targets
         run: |
-          if CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/opt/llvm-upstream/bin/clang RUSTFLAGS="-D warnings" cargo check --all-targets --message-format short > "$RUNNER_TEMP/check.log" 2>&1; then
+          if CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/opt/llvm-upstream/bin/clang RUSTFLAGS="-D warnings" cargo check --locked --all-targets --message-format short > "$RUNNER_TEMP/check.log" 2>&1; then
             tail -n 80 "$RUNNER_TEMP/check.log"
           else
             status=$?
@@ -242,7 +242,7 @@ jobs:
         run: |
           cat >> Cargo.toml <<'EOFANDROID'
           [package.metadata.android]
-          package = "Help-From-the-Void-Independent-Systems.Android-Subsystem-for-Arxumbra"
+          package = "Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra"
           apk_name = "Android-Subsystem-for-Arxumbra"
 
           [[package.metadata.android.uses_permission]]
@@ -278,7 +278,7 @@ jobs:
           if CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/27.3.13750724 \
           CARGO_APK_RELEASE_KEYSTORE="$RUNNER_TEMP/bevy-release.p12" \
           CARGO_APK_RELEASE_KEYSTORE_PASSWORD='${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' \
-          CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=/opt/llvm-upstream/bin/clang cargo -Z build-std=std,panic_abort apk2 build --release --target aarch64-linux-android --lib > "$RUNNER_TEMP/apk-arm64.log" 2>&1; then
+          CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=/opt/llvm-upstream/bin/clang cargo -Z build-std=std,panic_abort apk2 build --locked --release --target aarch64-linux-android --lib > "$RUNNER_TEMP/apk-arm64.log" 2>&1; then
             tail -n 40 "$RUNNER_TEMP/apk-arm64.log"
           else
             status=$?
@@ -306,7 +306,7 @@ jobs:
           if CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/27.3.13750724 \
           CARGO_APK_RELEASE_KEYSTORE="$RUNNER_TEMP/bevy-release.p12" \
           CARGO_APK_RELEASE_KEYSTORE_PASSWORD='${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' \
-          CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER=/opt/llvm-upstream/bin/clang cargo -Z build-std=std,panic_abort apk2 build --release --target x86_64-linux-android --lib > "$RUNNER_TEMP/apk-x86_64.log" 2>&1; then
+          CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER=/opt/llvm-upstream/bin/clang cargo -Z build-std=std,panic_abort apk2 build --locked --release --target x86_64-linux-android --lib > "$RUNNER_TEMP/apk-x86_64.log" 2>&1; then
             tail -n 40 "$RUNNER_TEMP/apk-x86_64.log"
           else
             status=$?
@@ -381,10 +381,10 @@ jobs:
           mkdir -p preview
           /usr/local/lib/android/sdk/platform-tools/adb install -r delivery/x86_64/Android-Subsystem-for-Arxumbra.apk
           /usr/local/lib/android/sdk/platform-tools/adb logcat -c
-          /usr/local/lib/android/sdk/platform-tools/adb shell am start -W -n Help-From-the-Void-Independent-Systems.Android-Subsystem-for-Arxumbra/android.app.NativeActivity
+          /usr/local/lib/android/sdk/platform-tools/adb shell am start -W -n Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra/android.app.NativeActivity
           /usr/local/lib/android/sdk/platform-tools/adb shell settings put global policy_control 'immersive.full=*'
           for attempt in $(seq 1 60); do
-            if ! /usr/local/lib/android/sdk/platform-tools/adb shell dumpsys window windows | grep -q 'Splash Screen Help-From-the-Void-Independent-Systems.Android-Subsystem-for-Arxumbra'; then break; fi
+            if ! /usr/local/lib/android/sdk/platform-tools/adb shell dumpsys window windows | grep -q 'Splash Screen Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra'; then break; fi
             sleep 2
           done
           sleep 5
@@ -425,12 +425,12 @@ jobs:
           /usr/local/lib/android/sdk/platform-tools/adb shell dumpsys activity activities > preview/activity.txt 2>/dev/null || true
           /usr/local/lib/android/sdk/platform-tools/adb shell dumpsys window windows > preview/windows.txt 2>/dev/null || true
           test -s preview/logcat.txt
-          if grep -q 'ANR in Help-From-the-Void-Independent-Systems.Android-Subsystem-for-Arxumbra' preview/logcat.txt; then echo LOGCAT_FAIL_anr; exit 1; fi
-          if grep -q 'Process: Help-From-the-Void-Independent-Systems.Android-Subsystem-for-Arxumbra' preview/logcat.txt; then echo LOGCAT_FAIL_crash; exit 1; fi
+          if grep -q 'ANR in Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra' preview/logcat.txt; then echo LOGCAT_FAIL_anr; exit 1; fi
+          if grep -q 'Process: Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra' preview/logcat.txt; then echo LOGCAT_FAIL_crash; exit 1; fi
           if grep -q 'Fatal signal' preview/logcat.txt; then echo LOGCAT_FAIL_signal; exit 1; fi
-          if ! /usr/local/lib/android/sdk/platform-tools/adb shell pidof Help-From-the-Void-Independent-Systems.Android-Subsystem-for-Arxumbra; then echo APP_NOT_ALIVE; exit 1; fi
+          if ! /usr/local/lib/android/sdk/platform-tools/adb shell pidof Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra; then echo APP_NOT_ALIVE; exit 1; fi
           test "$(wc -c < preview/screen.png)" -gt 5000
-          /usr/local/lib/android/sdk/platform-tools/adb shell pidof Help-From-the-Void-Independent-Systems.Android-Subsystem-for-Arxumbra
+          /usr/local/lib/android/sdk/platform-tools/adb shell pidof Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra
       - name: Pixel checks
         run: |
           python3 -m pip install --quiet pillow
@@ -671,7 +671,7 @@ jobs:
         run: |
           export PATH="/opt/llvm-upstream/bin:$PATH"
           mkdir -p delivery
-          if CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/opt/llvm-upstream/bin/clang cargo -Z build-std=std,panic_abort build --release --message-format short > "$RUNNER_TEMP/linux-build.log" 2>&1; then
+          if CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/opt/llvm-upstream/bin/clang cargo -Z build-std=std,panic_abort build --locked --release --message-format short > "$RUNNER_TEMP/linux-build.log" 2>&1; then
             tail -n 80 "$RUNNER_TEMP/linux-build.log"
           else
             status=$?
