@@ -16,7 +16,7 @@ crate-type = ["cdylib"]
 
 [[bin]]
 name = "Android-Subsystem-for-Arxumbra"
-path = "src/bin/android_subsystem_for_arxumbra.rs"
+path = "src/main.rs"
 
 [dependencies]
 subsystem-for-arxumbra = { path = "Crates/Subsystem-for-Arxumbra" }
