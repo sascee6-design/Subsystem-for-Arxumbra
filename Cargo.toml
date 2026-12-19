@@ -1,6 +1,7 @@
 [workspace]
-members = [".", "Crates/Subsystem-for-Arxumbra"]
+members = ["Crates/Subsystem-for-Arxumbra"]
 resolver = "3"
+
 
 [package]
 name = "android-subsystem-for-arxumbra"
