@@ -1,5 +1,3 @@
-#![allow(non_snake_case)]
-
 pub use bevy;
 pub use bevy::prelude::bevy_main;
 pub use mimalloc::MiMalloc;
@@ -18,13 +16,13 @@ use core::marker::PhantomData;
 #[repr(C, align(64))]
 #[derive(Clone, Copy)]
 pub struct SpriteBlueprint {
-    pub name: &'static str,
-    pub icon: &'static [u8],
     pub rect: PercentageRect,
     pub color: PackedRgb,
-    pub text: &'static str,
-    pub text_image: &'static glyphs::GlyphRaster,
     pub text_color: PackedRgb,
+    pub name: &'static str,
+    pub text: &'static str,
+    pub icon: &'static [u8],
+    pub text_image: &'static glyphs::GlyphRaster,
     pub click: bool,
 }
 
@@ -450,7 +448,7 @@ pub fn run(worlds: &'static [WorldDesc]) {
 }
 
 #[macro_export]
-macro_rules! Bootstrap {
+macro_rules! bootstrap {
     (@icon ()) => {
         &[]
     };
@@ -470,7 +468,7 @@ macro_rules! Bootstrap {
         $text
     };
     (@text_image ()) => {
-        $crate::Bootstrap!(@text_image (""))
+        $crate::bootstrap!(@text_image (""))
     };
     (@text_image ($text:literal)) => {{
         const RASTER_DATA: [u8; $crate::glyphs::rasterized_len($text)] =
@@ -503,24 +501,24 @@ macro_rules! Bootstrap {
             $crate::run(WORLDS);
         }
     };
-    (@roots ($($worlds:tt)*) Subsystem_for_Arxumbra::World_initialization($name:literal) { $($body:tt)* } $($rest:tt)*) => {
-        $crate::Bootstrap! { @world ($($worlds)*) ($($rest)*) ($name) () () () ($($body)*) }
+    (@roots ($($worlds:tt)*) subsystem_for_arxumbra::world_initialization($name:literal) { $($body:tt)* } $($rest:tt)*) => {
+        $crate::bootstrap! { @world ($($worlds)*) ($($rest)*) ($name) () () () ($($body)*) }
     };
     (@roots ($($worlds:tt)*) , $($rest:tt)*) => {
-        $crate::Bootstrap! { @roots ($($worlds)*) $($rest)* }
+        $crate::bootstrap! { @roots ($($worlds)*) $($rest)* }
     };
     (@roots ($($worlds:tt)*)) => {
-        $crate::Bootstrap! { @done ($($worlds)*) }
+        $crate::bootstrap! { @done ($($worlds)*) }
     };
     (@world ($($worlds:tt)*) ($($rest:tt)*) ($init_name:literal) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) (, $($body:tt)*)) => {
-        $crate::Bootstrap! { @world ($($worlds)*) ($($rest)*) ($init_name) ($($checks)*) ($($inits)*) ($($spawns)*) ($($body)*) }
+        $crate::bootstrap! { @world ($($worlds)*) ($($rest)*) ($init_name) ($($checks)*) ($($inits)*) ($($spawns)*) ($($body)*) }
     };
-    (@world ($($worlds:tt)*) ($($rest:tt)*) ($init_name:literal) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) (Subsystem_for_Arxumbra::Sprite_initialization($sname:literal) { X: $x:expr, Y: $y:expr, W: $w:expr, H: $h:expr, C: $color:tt $(, I: $icon:expr)? $(, Click: $click:expr)? $(, T: $text:literal)? $(, TC: $text_color:tt)? $(,)? } $($body:tt)*)) => {
-        $crate::Bootstrap! { @world ($($worlds)*) ($($rest)*) ($init_name)
+    (@world ($($worlds:tt)*) ($($rest:tt)*) ($init_name:literal) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) (subsystem_for_arxumbra::sprite_initialization($sname:literal) { x: $x:expr, y: $y:expr, w: $w:expr, h: $h:expr, c: $color:tt $(, i: $icon:expr)? $(, click: $click:expr)? $(, t: $text:literal)? $(, tc: $text_color:tt)? $(,)? } $($body:tt)*)) => {
+        $crate::bootstrap! { @world ($($worlds)*) ($($rest)*) ($init_name)
             ($($checks)* const _: () = assert!((($w as f32) >= 0.0) && (($w as f32) <= 100.0) && (($h as f32) >= 0.0) && (($h as f32) <= 100.0));)
             ($($inits)* $crate::SpriteBlueprint {
                 name: $sname,
-                icon: $crate::Bootstrap!(@icon ($($icon)?)),
+                icon: $crate::bootstrap!(@icon ($($icon)?)),
                 rect: $crate::PercentageRect {
                     x: ($x as f32),
                     y: ($y as f32),
@@ -528,23 +526,23 @@ macro_rules! Bootstrap {
                     h_factor: ($h as f32) * 0.01,
                 },
                 color: $crate::parse_rgb(stringify!($color)),
-                text: $crate::Bootstrap!(@text ($($text)?)),
-                text_image: $crate::Bootstrap!(@text_image ($($text)?)),
-                text_color: $crate::Bootstrap!(@text_color ($($text_color)?)),
-                click: $crate::Bootstrap!(@click ($($click)?)),
+                text: $crate::bootstrap!(@text ($($text)?)),
+                text_image: $crate::bootstrap!(@text_image ($($text)?)),
+                text_color: $crate::bootstrap!(@text_color ($($text_color)?)),
+                click: $crate::bootstrap!(@click ($($click)?)),
             },)
             ($($spawns)*)
             ($($body)*) }
     };
-    (@world ($($worlds:tt)*) ($($rest:tt)*) ($init_name:literal) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) (Subsystem_for_Arxumbra::World_spawning($wname:literal) { $(Subsystem_for_Arxumbra::Sprite_spawning($pname:literal) {} $(,)?)* } $($body:tt)*)) => {
-        $crate::Bootstrap! { @world ($($worlds)*) ($($rest)*) ($init_name)
+    (@world ($($worlds:tt)*) ($($rest:tt)*) ($init_name:literal) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) (subsystem_for_arxumbra::world_spawning($wname:literal) { $(subsystem_for_arxumbra::sprite_spawning($pname:literal) {} $(,)?)* } $($body:tt)*)) => {
+        $crate::bootstrap! { @world ($($worlds)*) ($($rest)*) ($init_name)
             ($($checks)* const _: () = assert!($crate::str_eq($wname, $init_name));)
             ($($inits)*)
             ($($spawns)* $($crate::index_of(BLUEPRINTS, $pname),)*)
             ($($body)*) }
     };
     (@world ($($worlds:tt)*) ($($rest:tt)*) ($init_name:literal) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) ()) => {
-        $crate::Bootstrap! { @roots ($($worlds)* {
+        $crate::bootstrap! { @roots ($($worlds)* {
             $($checks)*
             const BLUEPRINTS: &[$crate::SpriteBlueprint] = &[$($inits)*];
             const SPAWNS: &[usize] = &[$($spawns)*];
@@ -552,6 +550,6 @@ macro_rules! Bootstrap {
         },) $($rest)* }
     };
     ($($t:tt)*) => {
-        $crate::Bootstrap! { @roots () $($t)* }
+        $crate::bootstrap! { @roots () $($t)* }
     };
 }

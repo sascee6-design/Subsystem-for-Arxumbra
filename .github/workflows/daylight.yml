@@ -28,6 +28,8 @@ jobs:
     timeout-minutes: 480
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
       - name: Check repository invariants
         run: |
           test "$(find .github/workflows -type f | wc -l)" -eq 1
@@ -41,57 +43,236 @@ jobs:
           if grep -q '^\[profile\.' Cargo.toml; then exit 1; fi
           if grep -q 'wgpu-types' Cargo.toml; then exit 1; fi
           if grep -R -q 'wgpu-types' --include='*.rs' src; then exit 1; fi
-      - name: Install pinned nightly Rust, Android target, and LLVM
+      - name: Install pinned nightly Rust and Android targets
         run: |
           rustup toolchain install nightly-2026-12-10 --profile minimal --target aarch64-linux-android --target x86_64-linux-android
           rustup component add rust-src --toolchain nightly-2026-12-10-x86_64-unknown-linux-gnu
           rustup default nightly-2026-12-10
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang lld llvm
-          sudo apt-get install -y --no-install-recommends libclang-rt-19-dev || sudo apt-get install -y --no-install-recommends libclang-rt-dev
           rustc --version
+      - name: Install graphics headers
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-0 libudev-dev libvulkan-dev libwayland-dev
+      - name: Install upstream LLVM
+        run: |
+          python3 - <<'PYLLVM'
+          import json
+          import os
+          import urllib.request
+          from pathlib import Path
+          headers = {
+              'Accept': 'application/vnd.github+json',
+              'Authorization': 'token ${{ github.token }}',
+              'User-Agent': 'daylight-llvm',
+          }
+          request = urllib.request.Request('https://api.github.com/repos/llvm/llvm-project/releases?per_page=100', headers=headers)
+          with urllib.request.urlopen(request, timeout=60) as response:
+              releases = json.load(response)
+          def linux_asset(release):
+              for asset in release.get('assets', []):
+                  name = asset.get('name', '')
+                  if name.endswith('.tar.xz') and ('Linux-X64' in name or 'x86_64-linux-gnu' in name):
+                      return asset
+              return None
+          eligible = []
+          for release in releases:
+              asset = linux_asset(release)
+              if asset is not None:
+                  eligible.append((release, asset))
+          if not eligible:
+              raise SystemExit('no Linux x86_64 LLVM archive found')
+          prerelease = next((item for item in eligible if item[0].get('prerelease') is True), None)
+          selected = prerelease if prerelease is not None else eligible[0]
+          if eligible[0][0].get('published_at', '') > selected[0].get('published_at', ''):
+              selected = eligible[0]
+          release, asset = selected
+          source_asset = next((item for item in release.get('assets', []) if item.get('name', '').startswith('llvm-project-') and item.get('name', '').endswith('.src.tar.xz')), None)
+          archive = Path(os.environ['RUNNER_TEMP']) / 'llvm-upstream.tar.xz'
+          download_headers = dict(headers)
+          download_headers['Accept'] = 'application/octet-stream'
+          request = urllib.request.Request(asset['browser_download_url'], headers=download_headers)
+          with urllib.request.urlopen(request, timeout=120) as response, archive.open('wb') as output:
+              while True:
+                  chunk = response.read(1024 * 1024)
+                  if not chunk:
+                      break
+                  output.write(chunk)
+          if archive.stat().st_size == 0 or archive.stat().st_size != asset['size']:
+              raise SystemExit('LLVM archive is empty or incomplete')
+          metadata = {'tag': release['tag_name'], 'prerelease': release['prerelease'], 'source': source_asset['browser_download_url'] if source_asset else '', 'source_size': source_asset['size'] if source_asset else 0}
+          (Path(os.environ['RUNNER_TEMP']) / 'llvm-upstream.json').write_text(json.dumps(metadata))
+          print('Resolved LLVM release:', release['tag_name'], 'prerelease:', release['prerelease'])
+          PYLLVM
+          test -s "$RUNNER_TEMP/llvm-upstream.tar.xz"
+          sudo rm -rf /opt/llvm-upstream
+          sudo install -d -o "$(id -un)" -g "$(id -gn)" /opt/llvm-upstream
+          tar -xJf "$RUNNER_TEMP/llvm-upstream.tar.xz" --strip-components=1 -C /opt/llvm-upstream
+          rm -f "$RUNNER_TEMP/llvm-upstream.tar.xz"
+          cp "$RUNNER_TEMP/llvm-upstream.json" /opt/llvm-upstream/upstream-release.json
+          test -x /opt/llvm-upstream/bin/clang
+          test -x /opt/llvm-upstream/bin/ld.lld
+      - name: Provide upstream llvm-bolt
+        run: |
+          if [ -x /opt/llvm-upstream/bin/llvm-bolt ]; then
+            /opt/llvm-upstream/bin/llvm-bolt --version
+            exit 0
+          fi
+          python3 - <<'PYBOLT'
+          import json
+          import os
+          import urllib.request
+          from pathlib import Path
+          metadata = json.loads(Path('/opt/llvm-upstream/upstream-release.json').read_text())
+          source = metadata.get('source', '')
+          if not source:
+              raise SystemExit('llvm-bolt is absent and no matching source archive is available')
+          headers = {'Accept': 'application/octet-stream', 'Authorization': 'token ${{ github.token }}', 'User-Agent': 'daylight-llvm-bolt'}
+          archive = Path(os.environ['RUNNER_TEMP']) / 'llvm-upstream-src.tar.xz'
+          request = urllib.request.Request(source, headers=headers)
+          with urllib.request.urlopen(request, timeout=120) as response, archive.open('wb') as output:
+              while True:
+                  chunk = response.read(1024 * 1024)
+                  if not chunk:
+                      break
+                  output.write(chunk)
+          if archive.stat().st_size == 0 or archive.stat().st_size != metadata['source_size']:
+              raise SystemExit('LLVM source archive is empty or incomplete')
+          PYBOLT
+          if ! command -v cmake >/dev/null 2>&1 || ! command -v ninja >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends cmake ninja-build
+          fi
+          rm -rf "$RUNNER_TEMP/llvm-src" "$RUNNER_TEMP/llvm-build"
+          mkdir -p "$RUNNER_TEMP/llvm-src"
+          tar -xJf "$RUNNER_TEMP/llvm-upstream-src.tar.xz" --strip-components=1 -C "$RUNNER_TEMP/llvm-src"
+          rm -f "$RUNNER_TEMP/llvm-upstream-src.tar.xz"
+          cmake -S "$RUNNER_TEMP/llvm-src" -B "$RUNNER_TEMP/llvm-build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=/opt/llvm-upstream/bin/clang \
+            -DCMAKE_CXX_COMPILER=/opt/llvm-upstream/bin/clang++ \
+            -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld \
+            -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld \
+            -DLLVM_ENABLE_PROJECTS='llvm;bolt' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=OFF \
+            -DLLVM_INCLUDE_EXAMPLES=OFF \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_ENABLE_BINDINGS=OFF \
+            -DLLVM_ENABLE_OCAMLDOC=OFF \
+            -DLLVM_ENABLE_ASSERTIONS=OFF \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_TERMINFO=OFF
+          cmake --build "$RUNNER_TEMP/llvm-build" --target llvm-bolt --parallel 2
+          sudo install -m 755 "$RUNNER_TEMP/llvm-build/bin/llvm-bolt" /opt/llvm-upstream/bin/llvm-bolt
+          /opt/llvm-upstream/bin/llvm-bolt --version
+          rm -rf "$RUNNER_TEMP/llvm-src" "$RUNNER_TEMP/llvm-build"
+      - name: Verify upstream LLVM tools
+        run: |
+          export PATH="/opt/llvm-upstream/bin:$PATH"
           clang --version
           ld.lld --version
-      - name: Install graphics headers
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-0 libudev-dev libvulkan1 libwayland-dev
+          llvm-ar --version
+          llvm-strip --version
+          llvm-objcopy --version
+          llvm-ranlib --version
+          llvm-bolt --version
+          echo "/opt/llvm-upstream/bin" >> "$GITHUB_PATH"
+      - name: Generate Cargo configuration
+        run: |
+          mkdir -p .cargo
+          cat > .cargo/config.toml <<'EOFCARGO'
+          [profile.release]
+          opt-level = 3
+          lto = "fat"
+          codegen-units = 1
+          strip = "none"
+          debug = false
+          debug-assertions = false
+          overflow-checks = false
+          incremental = false
+          panic = "abort"
+
+          [build]
+          rustflags = [
+            "-C", "target-cpu=generic",
+            "-C", "debuginfo=0",
+          ]
+
+          [unstable]
+          build-std = ["std", "panic_abort"]
+          build-std-features = ["panic_immediate_abort"]
+          EOFCARGO
       - name: Check all targets
         run: |
-          CC=clang CXX=clang++ AR=llvm-ar RANLIB=llvm-ranlib STRIP=llvm-strip OBJCOPY=llvm-objcopy CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=clang cargo check --all-targets
+          CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/opt/llvm-upstream/bin/clang RUSTFLAGS="-D warnings" cargo check --all-targets
       - name: Install APK packager
         run: |
-          CC=clang CXX=clang++ AR=llvm-ar RANLIB=llvm-ranlib STRIP=llvm-strip OBJCOPY=llvm-objcopy CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=clang cargo install cargo-apk2 --version 1.6.0 --locked
+          CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/opt/llvm-upstream/bin/clang cargo install cargo-apk2 --version 1.6.0 --locked
+      - name: Configure Android manifest metadata
+        run: |
+          cat >> Cargo.toml <<'EOFANDROID'
+          [package.metadata.android]
+          package = "Help-From-the-Void-Independent-Systems.Android-Subsystem-for-Arxumbra"
+          apk_name = "Android-Subsystem-for-Arxumbra"
+
+          [[package.metadata.android.uses_permission]]
+          name = "android.permission.MANAGE_EXTERNAL_STORAGE"
+
+          [package.metadata.android.sdk]
+          min_sdk_version = 24
+          target_sdk_version = 37
+
+          [package.metadata.android.application]
+          label = "Android Subsystem for Arxumbra"
+          theme = "@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+          has_code = false
+
+          [[package.metadata.android.application.activity]]
+          name = "android.app.NativeActivity"
+          config_changes = "orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize|density|uiMode|keyboard|navigation|layoutDirection|locale"
+
+          [[package.metadata.android.application.activity.meta_data]]
+          name = "android.app.lib_name"
+          value = "subsystem_for_arxumbra"
+
+          [[package.metadata.android.application.activity.intent_filter]]
+          actions = ["android.intent.action.MAIN"]
+          categories = ["android.intent.category.LAUNCHER"]
+          EOFANDROID
       - name: Restore permanent signing key
         run: |
           umask 077
           printf '%s' '${{ secrets.ANDROID_KEYSTORE_BASE64 }}' | base64 --decode > "$RUNNER_TEMP/bevy-release.p12"
       - name: Compile, package and sign release APK
         run: |
-          CC=clang CXX=clang++ AR=llvm-ar RANLIB=llvm-ranlib STRIP=llvm-strip OBJCOPY=llvm-objcopy ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/27.3.13750724 \
+          CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/27.3.13750724 \
           CARGO_APK_RELEASE_KEYSTORE="$RUNNER_TEMP/bevy-release.p12" \
           CARGO_APK_RELEASE_KEYSTORE_PASSWORD='${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' \
-          cargo apk2 build --release --target aarch64-linux-android --lib
-          APK="$PWD/target/release/apk/bevy-fullscreen.apk"
+          CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=/opt/llvm-upstream/bin/clang cargo -Z build-std=std,panic_abort -Z build-std-features=panic_immediate_abort apk2 build --release --target aarch64-linux-android --lib
+          APK="$PWD/target/release/apk/Android-Subsystem-for-Arxumbra.apk"
           test -s "$APK"
+          stat -c '%n %s bytes' "$APK"
       - name: Save arm64 APK
         run: |
           mkdir -p delivery/arm64 delivery/x86_64 preview
-          cp target/release/apk/bevy-fullscreen.apk delivery/arm64/
+          cp target/release/apk/Android-Subsystem-for-Arxumbra.apk delivery/arm64/
       - name: Compile and sign Android x86_64 APK
         run: |
-          CC=clang CXX=clang++ AR=llvm-ar RANLIB=llvm-ranlib STRIP=llvm-strip OBJCOPY=llvm-objcopy ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/27.3.13750724 \
+          CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/27.3.13750724 \
           CARGO_APK_RELEASE_KEYSTORE="$RUNNER_TEMP/bevy-release.p12" \
           CARGO_APK_RELEASE_KEYSTORE_PASSWORD='${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' \
-          cargo apk2 build --release --target x86_64-linux-android --lib
-          APK="$PWD/target/release/apk/bevy-fullscreen.apk"
+          CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER=/opt/llvm-upstream/bin/clang cargo -Z build-std=std,panic_abort -Z build-std-features=panic_immediate_abort apk2 build --release --target x86_64-linux-android --lib
+          APK="$PWD/target/release/apk/Android-Subsystem-for-Arxumbra.apk"
           test -s "$APK"
+          stat -c '%n %s bytes' "$APK"
           cp "$APK" delivery/x86_64/
       - name: Verify release APK signatures and checksums
         run: |
           test -s Cargo.lock
           for arch in arm64 x86_64; do
             cp Cargo.lock "delivery/$arch/Cargo.lock"
-            /usr/local/lib/android/sdk/build-tools/35.0.0/apksigner verify --verbose "delivery/$arch/bevy-fullscreen.apk"
-            (cd "delivery/$arch" && sha256sum bevy-fullscreen.apk Cargo.lock > SHA256SUMS)
+            /usr/local/lib/android/sdk/build-tools/35.0.0/apksigner verify --verbose "delivery/$arch/Android-Subsystem-for-Arxumbra.apk"
+            (cd "delivery/$arch" && sha256sum Android-Subsystem-for-Arxumbra.apk Cargo.lock > SHA256SUMS)
           done
       - name: Upload arm64
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
@@ -129,12 +310,12 @@ jobs:
           /usr/local/lib/android/sdk/platform-tools/adb shell wm density 160
           /usr/local/lib/android/sdk/platform-tools/adb shell settings put global policy_control 'immersive.full=*'
           mkdir -p preview
-          /usr/local/lib/android/sdk/platform-tools/adb install -r delivery/x86_64/bevy-fullscreen.apk
+          /usr/local/lib/android/sdk/platform-tools/adb install -r delivery/x86_64/Android-Subsystem-for-Arxumbra.apk
           /usr/local/lib/android/sdk/platform-tools/adb logcat -c
-          /usr/local/lib/android/sdk/platform-tools/adb shell am start -W -n com.sascee6.bevyfullscreen/android.app.NativeActivity
+          /usr/local/lib/android/sdk/platform-tools/adb shell am start -W -n Help-From-the-Void-Independent-Systems.Android-Subsystem-for-Arxumbra/android.app.NativeActivity
           /usr/local/lib/android/sdk/platform-tools/adb shell settings put global policy_control 'immersive.full=*'
           for attempt in $(seq 1 60); do
-            if ! /usr/local/lib/android/sdk/platform-tools/adb shell dumpsys window windows | grep -q 'Splash Screen com.sascee6.bevyfullscreen'; then break; fi
+            if ! /usr/local/lib/android/sdk/platform-tools/adb shell dumpsys window windows | grep -q 'Splash Screen Help-From-the-Void-Independent-Systems.Android-Subsystem-for-Arxumbra'; then break; fi
             sleep 2
           done
           sleep 5
@@ -175,12 +356,12 @@ jobs:
           /usr/local/lib/android/sdk/platform-tools/adb shell dumpsys activity activities > preview/activity.txt 2>/dev/null || true
           /usr/local/lib/android/sdk/platform-tools/adb shell dumpsys window windows > preview/windows.txt 2>/dev/null || true
           test -s preview/logcat.txt
-          if grep -q 'ANR in com.sascee6.bevyfullscreen' preview/logcat.txt; then echo LOGCAT_FAIL_anr; exit 1; fi
-          if grep -q 'Process: com.sascee6.bevyfullscreen' preview/logcat.txt; then echo LOGCAT_FAIL_crash; exit 1; fi
+          if grep -q 'ANR in Help-From-the-Void-Independent-Systems.Android-Subsystem-for-Arxumbra' preview/logcat.txt; then echo LOGCAT_FAIL_anr; exit 1; fi
+          if grep -q 'Process: Help-From-the-Void-Independent-Systems.Android-Subsystem-for-Arxumbra' preview/logcat.txt; then echo LOGCAT_FAIL_crash; exit 1; fi
           if grep -q 'Fatal signal' preview/logcat.txt; then echo LOGCAT_FAIL_signal; exit 1; fi
-          if ! /usr/local/lib/android/sdk/platform-tools/adb shell pidof com.sascee6.bevyfullscreen; then echo APP_NOT_ALIVE; exit 1; fi
+          if ! /usr/local/lib/android/sdk/platform-tools/adb shell pidof Help-From-the-Void-Independent-Systems.Android-Subsystem-for-Arxumbra; then echo APP_NOT_ALIVE; exit 1; fi
           test "$(wc -c < preview/screen.png)" -gt 5000
-          /usr/local/lib/android/sdk/platform-tools/adb shell pidof com.sascee6.bevyfullscreen
+          /usr/local/lib/android/sdk/platform-tools/adb shell pidof Help-From-the-Void-Independent-Systems.Android-Subsystem-for-Arxumbra
       - name: Pixel checks
         run: |
           python3 -m pip install --quiet pillow
@@ -236,41 +417,200 @@ jobs:
     timeout-minutes: 480
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-      - name: Install Linux dependencies, Rust, and LLVM
+        with:
+          persist-credentials: false
+      - name: Install Linux dependencies and Rust
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-0 libudev-dev libvulkan1 libwayland-dev
+          sudo apt-get install -y --no-install-recommends libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-0 libudev-dev libvulkan-dev libwayland-dev
           rustup toolchain install nightly-2026-12-10 --profile minimal
           rustup component add rust-src --toolchain nightly-2026-12-10-x86_64-unknown-linux-gnu
           rustup default nightly-2026-12-10
-          sudo apt-get install -y --no-install-recommends clang lld llvm
-          sudo apt-get install -y --no-install-recommends libclang-rt-19-dev || sudo apt-get install -y --no-install-recommends libclang-rt-dev
-          sudo apt-get install -y --no-install-recommends bolt-21 || sudo apt-get install -y --no-install-recommends bolt-20 || sudo apt-get install -y --no-install-recommends bolt-19 || sudo apt-get install -y --no-install-recommends bolt-18
           rustc --version
+      - name: Install upstream LLVM
+        run: |
+          python3 - <<'PYLLVM'
+          import json
+          import os
+          import urllib.request
+          from pathlib import Path
+          headers = {
+              'Accept': 'application/vnd.github+json',
+              'Authorization': 'token ${{ github.token }}',
+              'User-Agent': 'daylight-llvm',
+          }
+          request = urllib.request.Request('https://api.github.com/repos/llvm/llvm-project/releases?per_page=100', headers=headers)
+          with urllib.request.urlopen(request, timeout=60) as response:
+              releases = json.load(response)
+          def linux_asset(release):
+              for asset in release.get('assets', []):
+                  name = asset.get('name', '')
+                  if name.endswith('.tar.xz') and ('Linux-X64' in name or 'x86_64-linux-gnu' in name):
+                      return asset
+              return None
+          eligible = []
+          for release in releases:
+              asset = linux_asset(release)
+              if asset is not None:
+                  eligible.append((release, asset))
+          if not eligible:
+              raise SystemExit('no Linux x86_64 LLVM archive found')
+          prerelease = next((item for item in eligible if item[0].get('prerelease') is True), None)
+          selected = prerelease if prerelease is not None else eligible[0]
+          if eligible[0][0].get('published_at', '') > selected[0].get('published_at', ''):
+              selected = eligible[0]
+          release, asset = selected
+          source_asset = next((item for item in release.get('assets', []) if item.get('name', '').startswith('llvm-project-') and item.get('name', '').endswith('.src.tar.xz')), None)
+          archive = Path(os.environ['RUNNER_TEMP']) / 'llvm-upstream.tar.xz'
+          download_headers = dict(headers)
+          download_headers['Accept'] = 'application/octet-stream'
+          request = urllib.request.Request(asset['browser_download_url'], headers=download_headers)
+          with urllib.request.urlopen(request, timeout=120) as response, archive.open('wb') as output:
+              while True:
+                  chunk = response.read(1024 * 1024)
+                  if not chunk:
+                      break
+                  output.write(chunk)
+          if archive.stat().st_size == 0 or archive.stat().st_size != asset['size']:
+              raise SystemExit('LLVM archive is empty or incomplete')
+          metadata = {'tag': release['tag_name'], 'prerelease': release['prerelease'], 'source': source_asset['browser_download_url'] if source_asset else '', 'source_size': source_asset['size'] if source_asset else 0}
+          (Path(os.environ['RUNNER_TEMP']) / 'llvm-upstream.json').write_text(json.dumps(metadata))
+          print('Resolved LLVM release:', release['tag_name'], 'prerelease:', release['prerelease'])
+          PYLLVM
+          test -s "$RUNNER_TEMP/llvm-upstream.tar.xz"
+          sudo rm -rf /opt/llvm-upstream
+          sudo install -d -o "$(id -un)" -g "$(id -gn)" /opt/llvm-upstream
+          tar -xJf "$RUNNER_TEMP/llvm-upstream.tar.xz" --strip-components=1 -C /opt/llvm-upstream
+          rm -f "$RUNNER_TEMP/llvm-upstream.tar.xz"
+          cp "$RUNNER_TEMP/llvm-upstream.json" /opt/llvm-upstream/upstream-release.json
+          test -x /opt/llvm-upstream/bin/clang
+          test -x /opt/llvm-upstream/bin/ld.lld
+      - name: Provide upstream llvm-bolt
+        run: |
+          if [ -x /opt/llvm-upstream/bin/llvm-bolt ]; then
+            /opt/llvm-upstream/bin/llvm-bolt --version
+            exit 0
+          fi
+          python3 - <<'PYBOLT'
+          import json
+          import os
+          import urllib.request
+          from pathlib import Path
+          metadata = json.loads(Path('/opt/llvm-upstream/upstream-release.json').read_text())
+          source = metadata.get('source', '')
+          if not source:
+              raise SystemExit('llvm-bolt is absent and no matching source archive is available')
+          headers = {'Accept': 'application/octet-stream', 'Authorization': 'token ${{ github.token }}', 'User-Agent': 'daylight-llvm-bolt'}
+          archive = Path(os.environ['RUNNER_TEMP']) / 'llvm-upstream-src.tar.xz'
+          request = urllib.request.Request(source, headers=headers)
+          with urllib.request.urlopen(request, timeout=120) as response, archive.open('wb') as output:
+              while True:
+                  chunk = response.read(1024 * 1024)
+                  if not chunk:
+                      break
+                  output.write(chunk)
+          if archive.stat().st_size == 0 or archive.stat().st_size != metadata['source_size']:
+              raise SystemExit('LLVM source archive is empty or incomplete')
+          PYBOLT
+          if ! command -v cmake >/dev/null 2>&1 || ! command -v ninja >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends cmake ninja-build
+          fi
+          rm -rf "$RUNNER_TEMP/llvm-src" "$RUNNER_TEMP/llvm-build"
+          mkdir -p "$RUNNER_TEMP/llvm-src"
+          tar -xJf "$RUNNER_TEMP/llvm-upstream-src.tar.xz" --strip-components=1 -C "$RUNNER_TEMP/llvm-src"
+          rm -f "$RUNNER_TEMP/llvm-upstream-src.tar.xz"
+          cmake -S "$RUNNER_TEMP/llvm-src" -B "$RUNNER_TEMP/llvm-build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=/opt/llvm-upstream/bin/clang \
+            -DCMAKE_CXX_COMPILER=/opt/llvm-upstream/bin/clang++ \
+            -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld \
+            -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld \
+            -DLLVM_ENABLE_PROJECTS='llvm;bolt' \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_INCLUDE_TESTS=OFF \
+            -DLLVM_INCLUDE_EXAMPLES=OFF \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_ENABLE_BINDINGS=OFF \
+            -DLLVM_ENABLE_OCAMLDOC=OFF \
+            -DLLVM_ENABLE_ASSERTIONS=OFF \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_TERMINFO=OFF
+          cmake --build "$RUNNER_TEMP/llvm-build" --target llvm-bolt --parallel 2
+          sudo install -m 755 "$RUNNER_TEMP/llvm-build/bin/llvm-bolt" /opt/llvm-upstream/bin/llvm-bolt
+          /opt/llvm-upstream/bin/llvm-bolt --version
+          rm -rf "$RUNNER_TEMP/llvm-src" "$RUNNER_TEMP/llvm-build"
+      - name: Verify upstream LLVM tools
+        run: |
+          export PATH="/opt/llvm-upstream/bin:$PATH"
           clang --version
           ld.lld --version
+          llvm-ar --version
+          llvm-strip --version
+          llvm-objcopy --version
+          llvm-ranlib --version
+          llvm-bolt --version
+          echo "/opt/llvm-upstream/bin" >> "$GITHUB_PATH"
+      - name: Generate Cargo configuration
+        run: |
+          mkdir -p .cargo
+          cat > .cargo/config.toml <<'EOFCARGO'
+          [profile.release]
+          opt-level = 3
+          lto = "fat"
+          codegen-units = 1
+          strip = "none"
+          debug = false
+          debug-assertions = false
+          overflow-checks = false
+          incremental = false
+          panic = "abort"
+
+          [build]
+          rustflags = [
+            "-C", "target-cpu=generic",
+            "-C", "debuginfo=0",
+            "-Clinker=/opt/llvm-upstream/bin/clang",
+            "-Clink-arg=-fuse-ld=lld",
+            "-Clink-arg=--rtlib=compiler-rt",
+            "-Clink-arg=--unwindlib=none",
+            "-Clink-arg=-Wl,--gc-sections",
+            "-Clink-arg=-Wl,--emit-relocs",
+            "-Clink-arg=-Wl,-O3",
+            "-Clink-arg=-Wl,--icf=all",
+          ]
+
+          [unstable]
+          build-std = ["std", "panic_abort"]
+          build-std-features = ["panic_immediate_abort"]
+          EOFCARGO
       - name: Probe compiler-rt and no-unwind support
         run: |
-          RUNTIME="$(clang -print-file-name=libclang_rt.builtins-x86_64.a)"
-          if [ ! -f "$RUNTIME" ]; then RUNTIME="$(clang -print-file-name=libclang_rt.builtins.a)"; fi
+          export PATH="/opt/llvm-upstream/bin:$PATH"
+          RUNTIME="$(/opt/llvm-upstream/bin/clang -print-file-name=libclang_rt.builtins-x86_64.a)"
+          if [ ! -f "$RUNTIME" ]; then RUNTIME="$(/opt/llvm-upstream/bin/clang -print-file-name=libclang_rt.builtins.a)"; fi
           test -f "$RUNTIME"
-          printf 'int main(void){return 0;}' | CC=clang CXX=clang++ AR=llvm-ar RANLIB=llvm-ranlib STRIP=llvm-strip OBJCOPY=llvm-objcopy clang -x c - -fuse-ld=lld -fno-unwind-tables -fno-asynchronous-unwind-tables -Wl,--no-undefined -o "$RUNNER_TEMP/llvm-probe"
-          printf 'void probe(void){}' | CC=clang CXX=clang++ AR=llvm-ar RANLIB=llvm-ranlib STRIP=llvm-strip OBJCOPY=llvm-objcopy clang -x c - -shared -fuse-ld=lld -Wl,--no-undefined -o "$RUNNER_TEMP/llvm-shared-probe"
+          printf 'int main(void){return 0;}' | CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy /opt/llvm-upstream/bin/clang -x c - -fuse-ld=lld --rtlib=compiler-rt --unwindlib=none -Wl,--no-undefined -o "$RUNNER_TEMP/llvm-probe"
+          printf 'void probe(void){}' | CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy /opt/llvm-upstream/bin/clang -x c - -shared -fuse-ld=lld --rtlib=compiler-rt --unwindlib=none -Wl,--no-undefined -Wl,--no-as-needed -lvulkan -lwayland-client -lX11 -o "$RUNNER_TEMP/llvm-shared-probe"
           test -s "$RUNNER_TEMP/llvm-probe"
           test -s "$RUNNER_TEMP/llvm-shared-probe"
+          if ldd "$RUNNER_TEMP/llvm-shared-probe" | grep -q 'libgcc_s'; then echo UNEXPECTED_LIBGCC_S; exit 1; fi
       - name: Build Linux
         run: |
+          export PATH="/opt/llvm-upstream/bin:$PATH"
           mkdir -p delivery
-          CC=clang CXX=clang++ AR=llvm-ar RANLIB=llvm-ranlib STRIP=llvm-strip OBJCOPY=llvm-objcopy CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=clang cargo build --release
-          BOLT="$(command -v llvm-bolt || true)"
-          if [ -z "$BOLT" ]; then BOLT="$(ls /usr/lib/llvm-*/bin/llvm-bolt 2>/dev/null | head -n1 || true)"; fi
-          test -n "$BOLT"
-          "$BOLT" -reorder-blocks=ext-tsp -reorder-functions=hfsort+ -split-functions -split-all-cold -split-eh -icf=1 -jump-tables=move -peepholes=all -dyno-stats target/release/Subsystem-for-Arxumbra -o "$RUNNER_TEMP/bevy-bolt"
-          test -s "$RUNNER_TEMP/bevy-bolt"
-          llvm-strip --strip-all "$RUNNER_TEMP/bevy-bolt"
-          cp "$RUNNER_TEMP/bevy-bolt" delivery/Subsystem-for-Arxumbra
+          CC=/opt/llvm-upstream/bin/clang CXX=/opt/llvm-upstream/bin/clang++ AR=/opt/llvm-upstream/bin/llvm-ar RANLIB=/opt/llvm-upstream/bin/llvm-ranlib STRIP=/opt/llvm-upstream/bin/llvm-strip OBJCOPY=/opt/llvm-upstream/bin/llvm-objcopy CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/opt/llvm-upstream/bin/clang cargo -Z build-std=std,panic_abort -Z build-std-features=panic_immediate_abort build --release
+          BOLT=/opt/llvm-upstream/bin/llvm-bolt
+          test -x "$BOLT"
+          "$BOLT" -reorder-blocks=ext-tsp -reorder-functions=hfsort+ -split-functions -split-all-cold -split-eh -icf=1 -jump-tables=move -peepholes=all -dyno-stats target/release/Android-Subsystem-for-Arxumbra -o "$RUNNER_TEMP/Android-Subsystem-for-Arxumbra"
+          test -s "$RUNNER_TEMP/Android-Subsystem-for-Arxumbra"
+          /opt/llvm-upstream/bin/llvm-strip --strip-all "$RUNNER_TEMP/Android-Subsystem-for-Arxumbra"
+          cp "$RUNNER_TEMP/Android-Subsystem-for-Arxumbra" delivery/Android-Subsystem-for-Arxumbra
           cp Cargo.lock delivery/
-          (cd delivery && sha256sum Subsystem-for-Arxumbra Cargo.lock > SHA256SUMS)
+          (cd delivery && sha256sum Android-Subsystem-for-Arxumbra Cargo.lock > SHA256SUMS)
+          stat -c '%n %s bytes' delivery/Android-Subsystem-for-Arxumbra
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: Linux-x86_64
