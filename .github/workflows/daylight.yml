@@ -28,7 +28,7 @@ jobs:
         with:
           packages: "platform-tools platforms;android-37.0 build-tools;37.0.0 ndk;30.0.16248370"
       - run: |
-          cargo +1.100.1 apk2 build --quiet --locked --release --lib --target aarch64-linux-android --config 'term.verbose=false' --config 'term.color="never"' --config profile.release.opt-level=3 --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 --config 'profile.release.strip="symbols"' --config profile.release.debug=false --config profile.release.debug-assertions=false --config profile.release.overflow-checks=false --config profile.release.incremental=false --config 'profile.release.panic="abort"' --config 'build.rustc-wrapper="sccache"' --config 'target.aarch64-linux-android.linker="/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"'
+          cargo +1.100.1 apk2 build --quiet --release --lib --target aarch64-linux-android --config 'term.verbose=false' --config 'term.color="never"' --config profile.release.opt-level=3 --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 --config 'profile.release.strip="symbols"' --config profile.release.debug=false --config profile.release.debug-assertions=false --config profile.release.overflow-checks=false --config profile.release.incremental=false --config 'profile.release.panic="abort"' --config 'build.rustc-wrapper="sccache"' --config 'target.aarch64-linux-android.linker="/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"'
           mkdir -p delivery
           cp target/release/apk/Android-Subsystem-for-Arxumbra.apk delivery/aarch64-Android-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0.apk
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -61,7 +61,7 @@ jobs:
         with:
           packages: "platform-tools platforms;android-37.0 build-tools;37.0.0 ndk;30.0.16248370"
       - run: |
-          cargo +1.100.1 apk2 build --quiet --locked --release --lib --target x86_64-linux-android --config 'term.verbose=false' --config 'term.color="never"' --config profile.release.opt-level=3 --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 --config 'profile.release.strip="symbols"' --config profile.release.debug=false --config profile.release.debug-assertions=false --config profile.release.overflow-checks=false --config profile.release.incremental=false --config 'profile.release.panic="abort"' --config 'build.rustc-wrapper="sccache"' --config 'target.x86_64-linux-android.linker="/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang"'
+          cargo +1.100.1 apk2 build --quiet --release --lib --target x86_64-linux-android --config 'term.verbose=false' --config 'term.color="never"' --config profile.release.opt-level=3 --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 --config 'profile.release.strip="symbols"' --config profile.release.debug=false --config profile.release.debug-assertions=false --config profile.release.overflow-checks=false --config profile.release.incremental=false --config 'profile.release.panic="abort"' --config 'build.rustc-wrapper="sccache"' --config 'target.x86_64-linux-android.linker="/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang"'
           mkdir -p delivery
           cp target/release/apk/Android-Subsystem-for-Arxumbra.apk delivery/x86_64-Android-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0.apk
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -91,7 +91,7 @@ jobs:
           cache-directories: |
             ~/.cache/sccache
       - run: |
-          cargo +1.100.1 build --quiet --locked --release --bin Android-Subsystem-for-Arxumbra --config 'term.verbose=false' --config 'term.color="never"' --config profile.release.opt-level=3 --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 --config 'profile.release.strip="symbols"' --config profile.release.debug=false --config profile.release.debug-assertions=false --config profile.release.overflow-checks=false --config profile.release.incremental=false --config 'profile.release.panic="abort"' --config 'build.rustc-wrapper="sccache"' --config 'target.aarch64-unknown-linux-gnu.rustflags=["-C","link-arg=-fuse-ld=mold"]'
+          cargo +1.100.1 build --quiet --release --bin Android-Subsystem-for-Arxumbra --config 'term.verbose=false' --config 'term.color="never"' --config profile.release.opt-level=3 --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 --config 'profile.release.strip="symbols"' --config profile.release.debug=false --config profile.release.debug-assertions=false --config profile.release.overflow-checks=false --config profile.release.incremental=false --config 'profile.release.panic="abort"' --config 'build.rustc-wrapper="sccache"' --config 'target.aarch64-unknown-linux-gnu.rustflags=["-C","link-arg=-fuse-ld=mold"]'
           mkdir -p delivery
           cp target/release/Android-Subsystem-for-Arxumbra delivery/aarch64-Linux-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -121,7 +121,7 @@ jobs:
           cache-directories: |
             ~/.cache/sccache
       - run: |
-          cargo +1.100.1 build --quiet --locked --release --bin Android-Subsystem-for-Arxumbra --config 'term.verbose=false' --config 'term.color="never"' --config profile.release.opt-level=3 --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 --config 'profile.release.strip="symbols"' --config profile.release.debug=false --config profile.release.debug-assertions=false --config profile.release.overflow-checks=false --config profile.release.incremental=false --config 'profile.release.panic="abort"' --config 'build.rustc-wrapper="sccache"' --config 'target.x86_64-unknown-linux-gnu.rustflags=["-C","link-arg=-fuse-ld=mold"]'
+          cargo +1.100.1 build --quiet --release --bin Android-Subsystem-for-Arxumbra --config 'term.verbose=false' --config 'term.color="never"' --config profile.release.opt-level=3 --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 --config 'profile.release.strip="symbols"' --config profile.release.debug=false --config profile.release.debug-assertions=false --config profile.release.overflow-checks=false --config profile.release.incremental=false --config 'profile.release.panic="abort"' --config 'build.rustc-wrapper="sccache"' --config 'target.x86_64-unknown-linux-gnu.rustflags=["-C","link-arg=-fuse-ld=mold"]'
           mkdir -p delivery
           cp target/release/Android-Subsystem-for-Arxumbra delivery/x86_64-Linux-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -148,7 +148,7 @@ jobs:
           cache-directories: |
             ~/Library/Caches/Mozilla.sccache
       - run: |
-          cargo +1.100.1 build --quiet --locked --release --bin Android-Subsystem-for-Arxumbra --config 'term.verbose=false' --config 'term.color="never"' --config profile.release.opt-level=3 --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 --config 'profile.release.strip="symbols"' --config profile.release.debug=false --config profile.release.debug-assertions=false --config profile.release.overflow-checks=false --config profile.release.incremental=false --config 'profile.release.panic="abort"' --config 'build.rustc-wrapper="sccache"'
+          cargo +1.100.1 build --quiet --release --bin Android-Subsystem-for-Arxumbra --config 'term.verbose=false' --config 'term.color="never"' --config profile.release.opt-level=3 --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 --config 'profile.release.strip="symbols"' --config profile.release.debug=false --config profile.release.debug-assertions=false --config profile.release.overflow-checks=false --config profile.release.incremental=false --config 'profile.release.panic="abort"' --config 'build.rustc-wrapper="sccache"'
           mkdir -p delivery
           cp target/release/Android-Subsystem-for-Arxumbra delivery/aarch64-macOS-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -175,7 +175,7 @@ jobs:
           cache-directories: |
             ~/Library/Caches/Mozilla.sccache
       - run: |
-          cargo +1.100.1 build --quiet --locked --release --bin Android-Subsystem-for-Arxumbra --config 'term.verbose=false' --config 'term.color="never"' --config profile.release.opt-level=3 --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 --config 'profile.release.strip="symbols"' --config profile.release.debug=false --config profile.release.debug-assertions=false --config profile.release.overflow-checks=false --config profile.release.incremental=false --config 'profile.release.panic="abort"' --config 'build.rustc-wrapper="sccache"'
+          cargo +1.100.1 build --quiet --release --bin Android-Subsystem-for-Arxumbra --config 'term.verbose=false' --config 'term.color="never"' --config profile.release.opt-level=3 --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 --config 'profile.release.strip="symbols"' --config profile.release.debug=false --config profile.release.debug-assertions=false --config profile.release.overflow-checks=false --config profile.release.incremental=false --config 'profile.release.panic="abort"' --config 'build.rustc-wrapper="sccache"'
           mkdir -p delivery
           cp target/release/Android-Subsystem-for-Arxumbra delivery/x86_64-macOS-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -204,7 +204,7 @@ jobs:
             ~\AppData\Local\Mozilla\sccache
       - shell: pwsh
         run: |
-          cargo +1.100.1 build --quiet --locked --release --bin Android-Subsystem-for-Arxumbra --config 'term.verbose=false' --config 'term.color="never"' --config profile.release.opt-level=3 --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 --config 'profile.release.strip="symbols"' --config profile.release.debug=false --config profile.release.debug-assertions=false --config profile.release.overflow-checks=false --config profile.release.incremental=false --config 'profile.release.panic="abort"' --config 'build.rustc-wrapper="sccache"'
+          cargo +1.100.1 build --quiet --release --bin Android-Subsystem-for-Arxumbra --config 'term.verbose=false' --config 'term.color="never"' --config profile.release.opt-level=3 --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 --config 'profile.release.strip="symbols"' --config profile.release.debug=false --config profile.release.debug-assertions=false --config profile.release.overflow-checks=false --config profile.release.incremental=false --config 'profile.release.panic="abort"' --config 'build.rustc-wrapper="sccache"'
           New-Item -ItemType Directory -Force -Path delivery | Out-Null
           Copy-Item target\release\Android-Subsystem-for-Arxumbra.exe delivery\aarch64-Windows-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0.exe
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -233,7 +233,7 @@ jobs:
             ~\AppData\Local\Mozilla\sccache
       - shell: pwsh
         run: |
-          cargo +1.100.1 build --quiet --locked --release --bin Android-Subsystem-for-Arxumbra --config 'term.verbose=false' --config 'term.color="never"' --config profile.release.opt-level=3 --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 --config 'profile.release.strip="symbols"' --config profile.release.debug=false --config profile.release.debug-assertions=false --config profile.release.overflow-checks=false --config profile.release.incremental=false --config 'profile.release.panic="abort"' --config 'build.rustc-wrapper="sccache"'
+          cargo +1.100.1 build --quiet --release --bin Android-Subsystem-for-Arxumbra --config 'term.verbose=false' --config 'term.color="never"' --config profile.release.opt-level=3 --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 --config 'profile.release.strip="symbols"' --config profile.release.debug=false --config profile.release.debug-assertions=false --config profile.release.overflow-checks=false --config profile.release.incremental=false --config 'profile.release.panic="abort"' --config 'build.rustc-wrapper="sccache"'
           New-Item -ItemType Directory -Force -Path delivery | Out-Null
           Copy-Item target\release\Android-Subsystem-for-Arxumbra.exe delivery\x86_64-Windows-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0.exe
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
