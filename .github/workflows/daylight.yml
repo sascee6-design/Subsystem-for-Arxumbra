@@ -1,9 +1,8 @@
 name: Daylight
 
 on:
-  push:
   workflow_dispatch:
-
+  
 permissions:
   contents: read
 
