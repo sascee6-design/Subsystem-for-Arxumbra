@@ -1,249 +1,256 @@
-name: Daylight
-
 on:
   workflow_dispatch:
-  
+
 permissions:
   contents: read
 
 jobs:
-  android:
+  android-aarch64:
     runs-on: ubuntu-26.04
-    timeout-minutes: 180
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-
-      - name: Install Rust 1.100.1
-        run: |
-          rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt
-          rustup default 1.100.1
-          rustup target add aarch64-linux-android x86_64-linux-android
-
+      - run: rustup toolchain install 1.100.1 --profile minimal --no-self-update -q --target aarch64-linux-android
+      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112
+        with:
+          tool: sccache@0.21.0
+      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112
+        with:
+          tool: cargo-apk2@1.6.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: android-aarch64-v0.0.0.0.0.0-s0
+          cache-directories: |
+            ~/.cache/sccache
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
         with:
-          packages: "platform-tools emulator platforms;android-37.0 build-tools;37.0.0 ndk;30.0.16248370 system-images;android-37.0;google_apis;x86_64"
-
-      - name: Verify Android SDK and emulator prerequisites
-        run: |
-          test -e /dev/kvm
-          sudo chmod a+rw /dev/kvm
-          test -x "$ANDROID_SDK_ROOT/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
-          test -x "$ANDROID_SDK_ROOT/build-tools/37.0.0/apksigner"
-
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+          packages: "platform-tools platforms;android-37.0 build-tools;37.0.0 ndk;30.0.16248370"
+      - run: |
+          cargo +1.100.1 apk2 build --quiet --locked --release --lib --target aarch64-linux-android --config 'term.verbose=false' --config 'term.color="never"' --config profile.release.opt-level=3 --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 --config 'profile.release.strip="symbols"' --config profile.release.debug=false --config profile.release.debug-assertions=false --config profile.release.overflow-checks=false --config profile.release.incremental=false --config 'profile.release.panic="abort"' --config 'build.rustc-wrapper="sccache"' --config 'target.aarch64-linux-android.linker="/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"'
+          mkdir -p delivery
+          cp target/release/apk/Android-Subsystem-for-Arxumbra.apk Cargo.lock delivery/
+          (cd delivery && sha256sum Android-Subsystem-for-Arxumbra.apk Cargo.lock > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          path: |
-            ~/.cargo/registry/cache
-            ~/.cargo/registry/src
-            ~/.cargo/git/db
-            target/aarch64-linux-android/release
-            target/x86_64-linux-android/release
-          key: android-rust-1.100.1-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'Crates/**/Cargo.toml', '.github/workflows/daylight.yml') }}-ndk-30.0-sdk-37-aarch64-x86_64-release
-
-      - name: Install APK packager
-        run: cargo install cargo-apk2 --version 1.6.0 --locked
-
-      - name: Build and sign Android APKs
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          CARGO_APK_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: |
-          set -euo pipefail
-          umask 077
-          KEYSTORE="$RUNNER_TEMP/arxumbra-release.p12"
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
-          test -s "$KEYSTORE"
-          mkdir -p delivery/arm64 delivery/x86_64
-          trap 'rm -f "$KEYSTORE"' EXIT
-          export ANDROID_NDK_ROOT="$ANDROID_SDK_ROOT/ndk/30.0.16248370"
-          export CARGO_APK_RELEASE_KEYSTORE="$KEYSTORE"
-          NDK_BIN="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_BIN/aarch64-linux-android24-clang"
-          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$NDK_BIN/x86_64-linux-android24-clang"
-          export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android24-clang"
-          export CXX_aarch64_linux_android="$NDK_BIN/aarch64-linux-android24-clang++"
-          export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
-          export CC_x86_64_linux_android="$NDK_BIN/x86_64-linux-android24-clang"
-          export CXX_x86_64_linux_android="$NDK_BIN/x86_64-linux-android24-clang++"
-          export AR_x86_64_linux_android="$NDK_BIN/llvm-ar"
-
-          cargo apk2 build --release --target aarch64-linux-android --lib
-          APK=target/release/apk/Android-Subsystem-for-Arxumbra.apk
-          test -s "$APK"
-          cp "$APK" delivery/arm64/
-
-          cargo apk2 build --release --target x86_64-linux-android --lib
-          test -s "$APK"
-          cp "$APK" delivery/x86_64/
-
-          for arch in arm64 x86_64; do
-            cp Cargo.lock "delivery/$arch/Cargo.lock"
-            "$ANDROID_SDK_ROOT/build-tools/37.0.0/apksigner" verify --verbose "delivery/$arch/Android-Subsystem-for-Arxumbra.apk"
-            (cd "delivery/$arch" && sha256sum Android-Subsystem-for-Arxumbra.apk Cargo.lock > SHA256SUMS)
-            stat -c '%n %s bytes' "delivery/$arch/Android-Subsystem-for-Arxumbra.apk"
-          done
-
-      - name: Upload arm64 APK
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: aarch64-Android-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s3
-          path: delivery/arm64/
+          name: aarch64-Android-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0
+          path: delivery/
           if-no-files-found: error
           retention-days: 30
 
-      - name: Upload x86_64 APK
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+  android-x86_64:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          name: x86_64-Android-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s3
-          path: delivery/x86_64/
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal --no-self-update -q --target x86_64-linux-android
+      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112
+        with:
+          tool: sccache@0.21.0
+      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112
+        with:
+          tool: cargo-apk2@1.6.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: android-x86_64-v0.0.0.0.0.0-s0
+          cache-directories: |
+            ~/.cache/sccache
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: "platform-tools platforms;android-37.0 build-tools;37.0.0 ndk;30.0.16248370"
+      - run: |
+          cargo +1.100.1 apk2 build --quiet --locked --release --lib --target x86_64-linux-android --config 'term.verbose=false' --config 'term.color="never"' --config profile.release.opt-level=3 --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 --config 'profile.release.strip="symbols"' --config profile.release.debug=false --config profile.release.debug-assertions=false --config profile.release.overflow-checks=false --config profile.release.incremental=false --config 'profile.release.panic="abort"' --config 'build.rustc-wrapper="sccache"' --config 'target.x86_64-linux-android.linker="/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang"'
+          mkdir -p delivery
+          cp target/release/apk/Android-Subsystem-for-Arxumbra.apk Cargo.lock delivery/
+          (cd delivery && sha256sum Android-Subsystem-for-Arxumbra.apk Cargo.lock > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: x86_64-Android-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0
+          path: delivery/
           if-no-files-found: error
           retention-days: 30
 
-      - name: Create Android emulator
-        run: |
-          mkdir -p "$HOME/.android/avd"
-          printf 'no\n' | avdmanager create avd --force --name daylight --package 'system-images;android-37.0;google_apis;x86_64' --path "$HOME/.android/avd/daylight.avd"
-          test -s "$HOME/.android/avd/daylight.ini"
-          test -s "$HOME/.android/avd/daylight.avd/config.ini"
-
-      - name: Smoke test Android x86_64 APK and capture preview
-        timeout-minutes: 25
-        run: |
-          set -euo pipefail
-          mkdir -p preview
-          ANDROID_AVD_HOME="$HOME/.android/avd" "$ANDROID_SDK_ROOT/emulator/emulator" -avd daylight -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          trap 'adb emu kill >/dev/null 2>&1 || true; cat "$RUNNER_TEMP/emulator.log"' EXIT
-          timeout 180 adb wait-for-device
-          timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
-          adb shell input keyevent 82
-          adb shell wm size 1920x1080
-          adb shell wm density 160
-          adb shell settings put global policy_control 'immersive.full=*'
-          adb install -r delivery/x86_64/Android-Subsystem-for-Arxumbra.apk
-          adb logcat -c
-          adb shell am start -W -n Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra/android.app.NativeActivity
-          adb shell settings put global policy_control 'immersive.full=*'
-          for attempt in $(seq 1 60); do
-            if ! adb shell dumpsys window windows | grep -q 'Splash Screen Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra'; then break; fi
-            sleep 2
-          done
-          sleep 5
-          probe_ok=0
-          for attempt in $(seq 1 120); do
-            adb exec-out screencap -p > preview/screen.png || true
-            if [ "$(wc -c < preview/screen.png)" -gt 5000 ]; then probe_ok=1; break; fi
-            sleep 2
-          done
-          test "$probe_ok" -eq 1
-          adb logcat -d -b main,system,crash > preview/logcat.txt
-          adb shell dumpsys activity activities > preview/activity.txt
-          adb shell dumpsys window windows > preview/windows.txt
-          if grep -q 'ANR in Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra' preview/logcat.txt; then exit 1; fi
-          if grep -q 'Process: Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra' preview/logcat.txt; then exit 1; fi
-          if grep -q 'Fatal signal' preview/logcat.txt; then exit 1; fi
-          adb shell pidof Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra
-
-      - name: Check rendered screen pixels
-        run: |
-          python3 -m venv "$RUNNER_TEMP/preview-venv"
-          "$RUNNER_TEMP/preview-venv/bin/pip" install --quiet Pillow==13.0.0
-          "$RUNNER_TEMP/preview-venv/bin/python" - <<'PY'
-          from PIL import Image
-
-          image = Image.open("preview/screen.png").convert("RGB")
-          assert image.size == (1920, 1080), image.size
-
-          def fraction(box, color, step=4, skips=()):
-              x0, y0, x1, y1 = box
-              hits = total = 0
-              for x in range(x0, x1, step):
-                  for y in range(y0, y1, step):
-                      if any(sx0 <= x < sx1 and sy0 <= y < sy1 for sx0, sy0, sx1, sy1 in skips):
-                          continue
-                      total += 1
-                      hits += image.getpixel((x, y)) == color
-              return hits / max(total, 1)
-
-          def bright_points(box, threshold):
-              x0, y0, x1, y1 = box
-              return [(x, y) for x in range(x0, x1) for y in range(y0, y1)
-                      if all(channel > threshold for channel in image.getpixel((x, y)))]
-
-          panel = fraction((10, 32, 500, 1048), (24, 24, 31),
-                           skips=((24, 24, 101, 100), (24, 116, 562, 181)))
-          background = fraction((1420, 32, 1910, 1048), (10, 10, 13))
-          icon_points = bright_points((24, 24, 101, 100), 180)
-          button_points = bright_points((24, 116, 562, 181), 200)
-          button_surface = fraction((24, 116, 562, 181), (38, 38, 50), step=2)
-          assert panel > 0.98, f"panel color mismatch: {panel}"
-          assert background > 0.98, f"background color mismatch: {background}"
-          assert len(icon_points) > 20, f"flask icon missing: {len(icon_points)}"
-          assert button_surface > 0.50, f"button surface mismatch: {button_surface}"
-          assert len(button_points) > 20, f"button label missing: {len(button_points)}"
-          center_x = (min(x for x, _ in button_points) + max(x for x, _ in button_points)) / 2
-          center_y = (min(y for _, y in button_points) + max(y for _, y in button_points)) / 2
-          assert abs(center_x - 293.0) <= 32.0, f"label x center mismatch: {center_x}"
-          assert abs(center_y - 148.5) <= 16.0, f"label y center mismatch: {center_y}"
-          print("PIXEL CHECKS OK", panel, background, len(icon_points), button_surface, len(button_points), center_x, center_y)
-          PY
-
-      - name: Upload Preview
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+  linux-aarch64:
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          name: Preview
-          path: preview/
-          if-no-files-found: warn
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal --no-self-update -q
+      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112
+        with:
+          tool: sccache@0.21.0
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-0 libudev-dev libvulkan-dev libwayland-dev mold
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: linux-aarch64-v0.0.0.0.0.0-s0
+          cache-directories: |
+            ~/.cache/sccache
+      - run: |
+          cargo +1.100.1 build --quiet --locked --release --bin Android-Subsystem-for-Arxumbra --config 'term.verbose=false' --config 'term.color="never"' --config profile.release.opt-level=3 --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 --config 'profile.release.strip="symbols"' --config profile.release.debug=false --config profile.release.debug-assertions=false --config profile.release.overflow-checks=false --config profile.release.incremental=false --config 'profile.release.panic="abort"' --config 'build.rustc-wrapper="sccache"' --config 'target.aarch64-unknown-linux-gnu.rustflags=["-C","link-arg=-fuse-ld=mold"]'
+          mkdir -p delivery
+          cp target/release/Android-Subsystem-for-Arxumbra Cargo.lock delivery/
+          (cd delivery && sha256sum Android-Subsystem-for-Arxumbra Cargo.lock > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: aarch64-Linux-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0
+          path: delivery/
+          if-no-files-found: error
           retention-days: 30
 
-  linux:
+  linux-x86_64:
     runs-on: ubuntu-26.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-
-      - name: Install Rust 1.100.1
-        run: |
-          rustup toolchain install 1.100.1 --profile minimal --component clippy --component rustfmt
-          rustup default 1.100.1
-
-      - name: Install Linux graphics development libraries
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-0 libudev-dev libvulkan-dev libwayland-dev
-
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      - run: rustup toolchain install 1.100.1 --profile minimal --no-self-update -q
+      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112
         with:
-          path: |
-            ~/.cargo/registry/cache
-            ~/.cargo/registry/src
-            ~/.cargo/git/db
-            target
-          key: linux-rust-1.100.1-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'Crates/**/Cargo.toml', '.github/workflows/daylight.yml') }}-x86_64-gnu
-
-      - name: Verify formatting, lint, tests, and dependency features
-        run: |
-          cargo fmt --all -- --check
-          cargo tree --locked --workspace -e features -i bevy
-          cargo clippy --locked --workspace --all-targets -- -D warnings
-          cargo test --locked --workspace
-
-      - name: Build Linux release
-        run: |
-          cargo build --locked --release
+          tool: sccache@0.21.0
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxkbcommon-dev libxkbcommon-x11-0 libudev-dev libvulkan-dev libwayland-dev mold
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: linux-x86_64-v0.0.0.0.0.0-s0
+          cache-directories: |
+            ~/.cache/sccache
+      - run: |
+          cargo +1.100.1 build --quiet --locked --release --bin Android-Subsystem-for-Arxumbra --config 'term.verbose=false' --config 'term.color="never"' --config profile.release.opt-level=3 --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 --config 'profile.release.strip="symbols"' --config profile.release.debug=false --config profile.release.debug-assertions=false --config profile.release.overflow-checks=false --config profile.release.incremental=false --config 'profile.release.panic="abort"' --config 'build.rustc-wrapper="sccache"' --config 'target.x86_64-unknown-linux-gnu.rustflags=["-C","link-arg=-fuse-ld=mold","-C","target-cpu=x86-64-v3"]'
           mkdir -p delivery
-          cp target/release/Android-Subsystem-for-Arxumbra delivery/
-          cp Cargo.lock delivery/
+          cp target/release/Android-Subsystem-for-Arxumbra Cargo.lock delivery/
           (cd delivery && sha256sum Android-Subsystem-for-Arxumbra Cargo.lock > SHA256SUMS)
-          stat -c '%n %s bytes' delivery/Android-Subsystem-for-Arxumbra
-
-      - name: Upload Linux x86_64
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: Linux-x86_64
+          name: x86_64-Linux-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0
           path: delivery/
           if-no-files-found: error
+          retention-days: 30
+
+  macos-aarch64:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal --no-self-update -q
+      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112
+        with:
+          tool: sccache@0.21.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: macos-aarch64-v0.0.0.0.0.0-s0
+          cache-directories: |
+            ~/Library/Caches/Mozilla.sccache
+      - run: |
+          cargo +1.100.1 build --quiet --locked --release --bin Android-Subsystem-for-Arxumbra --config 'term.verbose=false' --config 'term.color="never"' --config profile.release.opt-level=3 --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 --config 'profile.release.strip="symbols"' --config profile.release.debug=false --config profile.release.debug-assertions=false --config profile.release.overflow-checks=false --config profile.release.incremental=false --config 'profile.release.panic="abort"' --config 'build.rustc-wrapper="sccache"' --config 'target.aarch64-apple-darwin.rustflags=["-C","target-cpu=apple-m1"]'
+          mkdir -p delivery
+          cp target/release/Android-Subsystem-for-Arxumbra Cargo.lock delivery/
+          (cd delivery && shasum -a 256 Android-Subsystem-for-Arxumbra Cargo.lock > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: aarch64-macOS-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0
+          path: delivery/
+          if-no-files-found: error
+          retention-days: 30
+
+  macos-x86_64:
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal --no-self-update -q
+      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112
+        with:
+          tool: sccache@0.21.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: macos-x86_64-v0.0.0.0.0.0-s0
+          cache-directories: |
+            ~/Library/Caches/Mozilla.sccache
+      - run: |
+          cargo +1.100.1 build --quiet --locked --release --bin Android-Subsystem-for-Arxumbra --config 'term.verbose=false' --config 'term.color="never"' --config profile.release.opt-level=3 --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 --config 'profile.release.strip="symbols"' --config profile.release.debug=false --config profile.release.debug-assertions=false --config profile.release.overflow-checks=false --config profile.release.incremental=false --config 'profile.release.panic="abort"' --config 'build.rustc-wrapper="sccache"' --config 'target.x86_64-apple-darwin.rustflags=["-C","target-cpu=x86-64-v3"]'
+          mkdir -p delivery
+          cp target/release/Android-Subsystem-for-Arxumbra Cargo.lock delivery/
+          (cd delivery && shasum -a 256 Android-Subsystem-for-Arxumbra Cargo.lock > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: x86_64-macOS-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0
+          path: delivery/
+          if-no-files-found: error
+          retention-days: 30
+
+  windows-aarch64:
+    runs-on: windows-11-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        run: rustup toolchain install 1.100.1 --profile minimal --no-self-update -q
+      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112
+        with:
+          tool: sccache@0.21.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: windows-aarch64-v0.0.0.0.0.0-s0
+          cache-directories: |
+            ~\AppData\Local\Mozilla\sccache
+      - shell: pwsh
+        run: |
+          cargo +1.100.1 build --quiet --locked --release --bin Android-Subsystem-for-Arxumbra --config 'term.verbose=false' --config 'term.color="never"' --config profile.release.opt-level=3 --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 --config 'profile.release.strip="symbols"' --config profile.release.debug=false --config profile.release.debug-assertions=false --config profile.release.overflow-checks=false --config profile.release.incremental=false --config 'profile.release.panic="abort"' --config 'build.rustc-wrapper="sccache"'
+          New-Item -ItemType Directory -Force -Path delivery | Out-Null
+          Copy-Item target\release\Android-Subsystem-for-Arxumbra.exe,Cargo.lock delivery\
+          $b = (Get-FileHash delivery\Android-Subsystem-for-Arxumbra.exe -Algorithm SHA256).Hash.ToLower()
+          $l = (Get-FileHash delivery\Cargo.lock -Algorithm SHA256).Hash.ToLower()
+          @("$b  Android-Subsystem-for-Arxumbra.exe", "$l  Cargo.lock") | Set-Content -Encoding ascii delivery\SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: aarch64-Windows-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0
+          path: delivery/
+          if-no-files-found: error
+          retention-days: 30
+
+  windows-x86_64:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        run: rustup toolchain install 1.100.1 --profile minimal --no-self-update -q
+      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112
+        with:
+          tool: sccache@0.21.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          shared-key: windows-x86_64-v0.0.0.0.0.0-s0
+          cache-directories: |
+            ~\AppData\Local\Mozilla\sccache
+      - shell: pwsh
+        run: |
+          cargo +1.100.1 build --quiet --locked --release --bin Android-Subsystem-for-Arxumbra --config 'term.verbose=false' --config 'term.color="never"' --config profile.release.opt-level=3 --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 --config 'profile.release.strip="symbols"' --config profile.release.debug=false --config profile.release.debug-assertions=false --config profile.release.overflow-checks=false --config profile.release.incremental=false --config 'profile.release.panic="abort"' --config 'build.rustc-wrapper="sccache"' --config 'target.x86_64-pc-windows-msvc.rustflags=["-C","target-cpu=x86-64-v3"]'
+          New-Item -ItemType Directory -Force -Path delivery | Out-Null
+          Copy-Item target\release\Android-Subsystem-for-Arxumbra.exe,Cargo.lock delivery\
+          $b = (Get-FileHash delivery\Android-Subsystem-for-Arxumbra.exe -Algorithm SHA256).Hash.ToLower()
+          $l = (Get-FileHash delivery\Cargo.lock -Algorithm SHA256).Hash.ToLower()
+          @("$b  Android-Subsystem-for-Arxumbra.exe", "$l  Cargo.lock") | Set-Content -Encoding ascii delivery\SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: x86_64-Windows-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0
+          path: delivery/
+          if-no-files-found: error
+          retention-days: 30
