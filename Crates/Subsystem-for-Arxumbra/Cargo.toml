@@ -1,0 +1,31 @@
+[package]
+name = "subsystem-for-arxumbra"
+version = "0.1.0"
+edition = "2024"
+publish = false
+autobins = false
+
+[lib]
+name = "subsystem_for_arxumbra"
+crate-type = ["rlib"]
+
+[dependencies]
+bevy = { git = "https://github.com/bevyengine/bevy.git", rev = "4795b43d22ad89c5af0b67c45b267bb58a12f96f", default-features = false, features = [
+    "std",
+    "async_executor",
+    "multi_threaded",
+    "bevy_asset",
+    "bevy_camera",
+    "bevy_core_pipeline",
+    "bevy_image",
+    "bevy_mesh",
+    "bevy_render",
+    "bevy_sprite",
+    "bevy_sprite_render",
+    "bevy_window",
+    "bevy_winit",
+    "android-native-activity",
+    "x11",
+    "wayland",
+] }
+mimalloc = { git = "https://github.com/microsoft/mimalloc.git", rev = "a959ed113802407dfc01bc6a53a5a60fc6ec6f54", subdir = "contrib/rust", default-features = false }
