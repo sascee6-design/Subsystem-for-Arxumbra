@@ -1,6 +1,35 @@
+pub mod font;
 pub mod icons;
 
+#[inline(always)]
+const fn platform_title() -> &'static str {
+    #[cfg(target_os = "android")]
+    {
+        "Android-Subsystem-for-Arxumbra"
+    }
+    #[cfg(target_os = "linux")]
+    {
+        "Linux-Subsystem-for-Arxumbra"
+    }
+    #[cfg(target_os = "macos")]
+    {
+        "macOS-Subsystem-for-Arxumbra"
+    }
+    #[cfg(target_os = "windows")]
+    {
+        "Windows-Subsystem-for-Arxumbra"
+    }
+    #[cfg(not(any(target_os = "android", target_os = "linux", target_os = "macos", target_os = "windows")))]
+    {
+        "Subsystem-for-Arxumbra"
+    }
+}
+
 Subsystem_for_Arxumbra::bootstrap! {
+    header: Subsystem_for_Arxumbra::HeaderDesc {
+        title: platform_title(),
+        font: font::FONT,
+    },
     Subsystem_for_Arxumbra::world_initialization("home") {
         Subsystem_for_Arxumbra::sprite_initialization("background") {
             x: 0,
@@ -21,4 +50,4 @@ Subsystem_for_Arxumbra::bootstrap! {
             Subsystem_for_Arxumbra::sprite_spawning("panel") {},
         },
     }
-}
+} 
