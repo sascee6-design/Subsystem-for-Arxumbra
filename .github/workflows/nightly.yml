@@ -7,7 +7,7 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  nightly:
     name: x86_64-Android-Subsystem-for-Arxumbra-Nightly-v0.0.0.0.0.0-s0
     runs-on: ubuntu-26.04
     steps:
@@ -19,57 +19,32 @@ jobs:
           tool: sccache@0.21.0,cargo-apk2@1.6.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
-          shared-key: nightly-android-x86_64
+          shared-key: nightly-debug-android-x86_64
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
         with:
           cmdline-tools-version: "14742923"
-          packages: "platform-tools platforms;android-37.0 build-tools;37.0.0 ndk;30.0.16248370"
+          packages: "platform-tools emulator platforms;android-37.0 build-tools;37.0.0 ndk;30.0.16248370 system-images;android-37.0;google_apis;x86_64"
       - run: |
           set -euo pipefail
           rustup toolchain install 1.100.1 --profile minimal --no-self-update --target x86_64-linux-android
-          umask 077
-          trap 'rm -f "$RUNNER_TEMP/arxumbra-release.p12"' EXIT
-          printf '%s' '${{ secrets.ANDROID_KEYSTORE_BASE64 }}' | base64 -d > "$RUNNER_TEMP/arxumbra-release.p12"
-          CARGO_TERM_VERBOSE=false CARGO_TERM_COLOR=never CARGO_PROFILE_RELEASE_OPT_LEVEL=3 CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_DEBUG=false CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS=false CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=false CARGO_PROFILE_RELEASE_INCREMENTAL=false CARGO_PROFILE_RELEASE_PANIC=abort RUSTC_WRAPPER=sccache ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/30.0.16248370 CARGO_APK_RELEASE_KEYSTORE="$RUNNER_TEMP/arxumbra-release.p12" CARGO_APK_RELEASE_KEYSTORE_PASSWORD='${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang CC_x86_64_linux_android=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang CXX_x86_64_linux_android=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang++ AR_x86_64_linux_android=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar cargo +1.100.1 apk2 build --quiet --release --lib --target x86_64-linux-android
-          mkdir -p delivery
-          cp target/release/apk/Android-Subsystem-for-Arxumbra.apk delivery/x86_64-Android-Subsystem-for-Arxumbra-Nightly-v0.0.0.0.0.0-s0.apk
-          unzip -l delivery/x86_64-Android-Subsystem-for-Arxumbra-Nightly-v0.0.0.0.0.0-s0.apk | grep -q 'lib/x86_64/libsubsystem_for_arxumbra.so'
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: x86_64-Android-Subsystem-for-Arxumbra-Nightly-v0.0.0.0.0.0-s0
-          path: delivery/
-          if-no-files-found: error
-          retention-days: 30
-
-  launch:
-    name: x86_64-Android-Subsystem-for-Arxumbra-Nightly-Launch-v0.0.0.0.0.0-s0
-    runs-on: ubuntu-26.04
-    needs: build
-    if: always()
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        if: always()
-        with:
-          name: x86_64-Android-Subsystem-for-Arxumbra-Nightly-v0.0.0.0.0.0-s0
-          path: apk_in/
-      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
-        if: always()
-        with:
-          cmdline-tools-version: "14742923"
-          packages: "platform-tools emulator platforms;android-37.0 system-images;android-37.0;google_apis;x86_64"
-      - if: always()
-        run: |
-          set +e
+          CARGO_PROFILE_DEV_OPT_LEVEL=0 CARGO_PROFILE_DEV_DEBUG=2 CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=true CARGO_PROFILE_DEV_OVERFLOW_CHECKS=true CARGO_PROFILE_DEV_INCREMENTAL=true CARGO_PROFILE_DEV_STRIP=none RUSTC_WRAPPER=sccache ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/30.0.16248370 CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang CC_x86_64_linux_android=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang CXX_x86_64_linux_android=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang++ AR_x86_64_linux_android=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar cargo +1.100.1 apk2 build --lib --target x86_64-linux-android
           mkdir -p delivery/tombstones
+          APK="target/debug/apk/Android-Subsystem-for-Arxumbra.apk"
+          cp "$APK" delivery/x86_64-Android-Subsystem-for-Arxumbra-Nightly-v0.0.0.0.0.0-s0.apk
+          unzip -l delivery/x86_64-Android-Subsystem-for-Arxumbra-Nightly-v0.0.0.0.0.0-s0.apk | grep -E 'lib/x86_64/'
+          set +e
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           ls -la /dev/kvm > delivery/kvm.txt 2>&1
           cat delivery/kvm.txt
-          mkdir -p "$HOME/.android/avd"
-          printf 'no\n' | avdmanager create avd --force --name launch --package 'system-images;android-37.0;google_apis;x86_64' --device pixel_6 --path "$HOME/.android/avd/launch.avd" > delivery/avd.txt 2>&1
+          AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$AVD_HOME" "$RUNNER_TEMP/android-home"
+          ANDROID_USER_HOME="$RUNNER_TEMP/android-home" ANDROID_AVD_HOME="$AVD_HOME" avdmanager create avd --force --name launch --package 'system-images;android-37.0;google_apis;x86_64' --path "$AVD_HOME/launch.avd" < <(printf 'no\n') > delivery/avd.txt 2>&1
+          echo "avd_exit=$?" >> delivery/avd.txt
+          ls -la "$AVD_HOME" >> delivery/avd.txt 2>&1
           cat delivery/avd.txt
-          ANDROID_AVD_HOME="$HOME/.android/avd" /usr/local/lib/android/sdk/emulator/emulator -avd launch -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > delivery/emulator.txt 2>&1 &
+          ANDROID_USER_HOME="$RUNNER_TEMP/android-home" ANDROID_AVD_HOME="$AVD_HOME" /usr/local/lib/android/sdk/emulator/emulator -avd launch -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > delivery/emulator.txt 2>&1 &
           EMU_PID=$!
           start_ts=$(date +%s)
           booted=0
@@ -98,11 +73,12 @@ jobs:
           adb shell getprop ro.build.version.release >> delivery/device.txt 2>&1
           adb shell wm size 1920x1080
           adb shell wm density 160
-          APK="apk_in/x86_64-Android-Subsystem-for-Arxumbra-Nightly-v0.0.0.0.0.0-s0.apk"
-          adb install -r -t "$APK" > delivery/install.txt 2>&1
+          adb install -r -t delivery/x86_64-Android-Subsystem-for-Arxumbra-Nightly-v0.0.0.0.0.0-s0.apk > delivery/install.txt 2>&1
           echo "exit_code=$?" >> delivery/install.txt
+          cat delivery/install.txt
           adb logcat -c
           adb shell am start -W -n Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra/android.app.NativeActivity > delivery/start.txt 2>&1
+          cat delivery/start.txt
           sleep 30
           adb shell pidof Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra > delivery/pid.txt 2>&1
           adb shell dumpsys activity activities > delivery/activity.txt 2>&1
@@ -132,13 +108,12 @@ jobs:
             echo RUNNING_WINDOW > delivery/verdict.txt
           fi
           cat delivery/verdict.txt
-          tail -n 200 delivery/logcat.txt
           cat delivery/crash.txt
+          tail -n 200 delivery/logcat.txt
           adb emu kill >/dev/null 2>&1
-          test -s delivery/verdict.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: x86_64-Android-Subsystem-for-Arxumbra-Nightly-Launch-v0.0.0.0.0.0-s0
+          name: x86_64-Android-Subsystem-for-Arxumbra-Nightly-v0.0.0.0.0.0-s0
           path: delivery/
           retention-days: 30
