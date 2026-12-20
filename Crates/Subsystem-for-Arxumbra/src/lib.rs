@@ -232,6 +232,7 @@ pub fn run(worlds: &'static [WorldDesc]) {
         },
         bevy::time::TimePlugin,
         bevy::transform::TransformPlugin,
+        bevy::diagnostic::FrameCountPlugin,
         bevy::input::InputPlugin,
         wp,
         bevy::asset::AssetPlugin {
