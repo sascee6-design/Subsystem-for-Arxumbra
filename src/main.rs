@@ -22,7 +22,7 @@ Subsystem_for_Arxumbra::bootstrap! {
             w: 4,
             h: 7,
             c: e2e8f0,
-            i: icons::flask,
+            i: icons::FLASK,
         },
         Subsystem_for_Arxumbra::world_spawning("home") {
             Subsystem_for_Arxumbra::sprite_spawning("background") {},
