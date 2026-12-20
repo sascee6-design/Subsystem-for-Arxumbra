@@ -54,6 +54,29 @@ pub struct SpriteBlueprint {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct Glyph {
+    pub ch: u8,
+    pub rows: [u8; 7],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct FontDesc {
+    pub glyphs: &'static [Glyph],
+    pub scale: u32,
+    pub cell_w: u32,
+    pub cell_h: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HeaderDesc {
+    pub title: &'static str,
+    pub font: FontDesc,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct WorldDesc {
     pub sprites: &'static [SpriteBlueprint],
     pub spawns: &'static [usize],
@@ -62,6 +85,10 @@ pub struct WorldDesc {
 #[repr(C)]
 #[derive(Resource)]
 struct Scene(&'static [WorldDesc]);
+
+#[repr(C)]
+#[derive(Resource, Clone, Copy)]
+struct Header(HeaderDesc);
 
 #[repr(C)]
 #[derive(Component, Clone, Copy)]
@@ -76,57 +103,15 @@ enum HudRole {
 }
 
 #[inline(always)]
-const fn platform_title() -> &'static str {
-    #[cfg(target_os = "android")]
-    {
-        "Android-Subsystem-for-Arxumbra"
+fn lookup_glyph(glyphs: &[Glyph], ch: u8) -> [u8; 7] {
+    let mut i = 0;
+    while i < glyphs.len() {
+        if glyphs[i].ch == ch {
+            return glyphs[i].rows;
+        }
+        i += 1;
     }
-    #[cfg(target_os = "linux")]
-    {
-        "Linux-Subsystem-for-Arxumbra"
-    }
-    #[cfg(target_os = "macos")]
-    {
-        "macOS-Subsystem-for-Arxumbra"
-    }
-    #[cfg(target_os = "windows")]
-    {
-        "Windows-Subsystem-for-Arxumbra"
-    }
-    #[cfg(not(any(target_os = "android", target_os = "linux", target_os = "macos", target_os = "windows")))]
-    {
-        "Subsystem-for-Arxumbra"
-    }
-}
-
-#[inline(always)]
-const fn glyph_rows(ch: u8) -> [u8; 7] {
-    match ch {
-        b'-' => [0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00],
-        b'A' => [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
-        b'L' => [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F],
-        b'O' => [0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
-        b'S' => [0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E],
-        b'W' => [0x11, 0x11, 0x11, 0x15, 0x15, 0x1B, 0x11],
-        b'a' => [0x00, 0x00, 0x0E, 0x01, 0x0F, 0x11, 0x0F],
-        b'b' => [0x10, 0x10, 0x1E, 0x11, 0x11, 0x11, 0x1E],
-        b'c' => [0x00, 0x00, 0x0E, 0x11, 0x10, 0x11, 0x0E],
-        b'd' => [0x01, 0x01, 0x0F, 0x11, 0x11, 0x11, 0x0F],
-        b'e' => [0x00, 0x00, 0x0E, 0x11, 0x1F, 0x10, 0x0E],
-        b'f' => [0x06, 0x09, 0x08, 0x1E, 0x08, 0x08, 0x08],
-        b'i' => [0x04, 0x00, 0x0C, 0x04, 0x04, 0x04, 0x0E],
-        b'm' => [0x00, 0x00, 0x1A, 0x15, 0x15, 0x15, 0x15],
-        b'n' => [0x00, 0x00, 0x1E, 0x11, 0x11, 0x11, 0x11],
-        b'o' => [0x00, 0x00, 0x0E, 0x11, 0x11, 0x11, 0x0E],
-        b'r' => [0x00, 0x00, 0x16, 0x19, 0x10, 0x10, 0x10],
-        b's' => [0x00, 0x00, 0x0F, 0x10, 0x0E, 0x01, 0x1E],
-        b't' => [0x08, 0x08, 0x1E, 0x08, 0x08, 0x09, 0x06],
-        b'u' => [0x00, 0x00, 0x11, 0x11, 0x11, 0x13, 0x0D],
-        b'w' => [0x00, 0x00, 0x11, 0x11, 0x15, 0x15, 0x0A],
-        b'x' => [0x00, 0x00, 0x11, 0x0A, 0x04, 0x0A, 0x11],
-        b'y' => [0x00, 0x00, 0x11, 0x11, 0x0F, 0x01, 0x0E],
-        _ => [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00],
-    }
+    [0u8; 7]
 }
 
 #[inline(always)]
@@ -198,27 +183,28 @@ fn build_emblem_rgba(size: u32) -> Vec<u8> {
 }
 
 #[inline(always)]
-fn build_title_rgba(text: &str) -> (u32, u32, Vec<u8>) {
-    let bytes = text.as_bytes();
-    let scale = 2u32;
-    let w = (bytes.len() as u32) * 6 * scale;
-    let h = 7 * scale;
+fn build_title_rgba(header: &HeaderDesc) -> (u32, u32, Vec<u8>) {
+    let bytes = header.title.as_bytes();
+    let scale = header.font.scale;
+    let stride = header.font.cell_w + 1;
+    let w = (bytes.len() as u32) * stride * scale;
+    let h = header.font.cell_h * scale;
     let mut out = vec![0u8; (w * h * 4) as usize];
     let mut i = 0usize;
     while i < bytes.len() {
-        let rows = glyph_rows(bytes[i]);
+        let rows = lookup_glyph(header.font.glyphs, bytes[i]);
         let mut r = 0u32;
-        while r < 7 {
+        while r < header.font.cell_h {
             let bits = rows[r as usize];
             let mut c = 0u32;
-            while c < 5 {
-                if ((bits >> (4 - c)) & 1) != 0 {
+            while c < header.font.cell_w {
+                if ((bits >> (header.font.cell_w - 1 - c)) & 1) != 0 {
                     let mut dy = 0u32;
                     while dy < scale {
                         let py = r * scale + dy;
                         let mut dx = 0u32;
                         while dx < scale {
-                            let px = ((i as u32) * 6 + c) * scale + dx;
+                            let px = ((i as u32) * stride + c) * scale + dx;
                             let idx = ((py * w + px) * 4) as usize;
                             out[idx] = 242;
                             out[idx + 1] = 242;
@@ -334,6 +320,7 @@ fn hud_layout(role: HudRole, ww: f32, wh: f32, tw: f32, th: f32) -> (f32, f32, f
 fn spawn_all(
     mut commands: Commands,
     scene: Res<Scene>,
+    header: Res<Header>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut images: ResMut<Assets<Image>>,
 ) {
@@ -389,8 +376,7 @@ fn spawn_all(
         }
     }
 
-    let title_str = platform_title();
-    let (tw, th, title_rgba) = build_title_rgba(title_str);
+    let (tw, th, title_rgba) = build_title_rgba(&header.0);
     let emblem_rgba = build_emblem_rgba(128);
     let emblem_handle = images.add(Image::new(
         Extent3d {
@@ -482,6 +468,7 @@ fn spawn_all(
 #[inline(always)]
 fn resize(
     mut events: MessageReader<WindowResized>,
+    header: Res<Header>,
     mut sprites: Query<(&Rect, &mut Sprite, &mut Transform), Without<HudRole>>,
     mut hud: Query<(&HudRole, &mut Sprite, &mut Transform), Without<Rect>>,
 ) {
@@ -496,8 +483,9 @@ fn resize(
         transform.translation.x = x + w * 0.5 - hw;
         transform.translation.y = hh - (y + h * 0.5);
     }
-    let tw = (platform_title().len() as f32) * 12.0;
-    let th = 14.0;
+    let stride = (header.0.font.cell_w + 1) * header.0.font.scale;
+    let tw = (header.0.title.len() as f32) * (stride as f32);
+    let th = (header.0.font.cell_h * header.0.font.scale) as f32;
     for (role, mut sprite, mut transform) in &mut hud {
         let (x, y, w, h) = hud_layout(*role, e.width, e.height, tw, th);
         sprite.custom_size = Some(Vec2::new(w, h));
@@ -507,7 +495,7 @@ fn resize(
 }
 
 #[inline(always)]
-pub fn run(worlds: &'static [WorldDesc]) {
+pub fn run(worlds: &'static [WorldDesc], header: HeaderDesc) {
     let mut primary = Window::default();
     #[cfg(target_os = "android")]
     {
@@ -619,6 +607,7 @@ pub fn run(worlds: &'static [WorldDesc]) {
 
     app.insert_resource(ClearColor(Color::srgb(0.031, 0.031, 0.031)))
         .insert_resource(Scene(worlds))
+        .insert_resource(Header(header))
         .add_systems(Startup, spawn_all)
         .add_systems(Update, resize)
         .run();
@@ -628,7 +617,7 @@ pub fn run(worlds: &'static [WorldDesc]) {
 macro_rules! bootstrap {
     (@icon ()) => { &[] };
     (@icon ($icon:expr)) => { $icon };
-    (@done ($($worlds:tt)*)) => {
+    (@done ($($worlds:tt)*) ($header:expr)) => {
         #[global_allocator]
         static ALLOCATOR: $crate::MiMalloc = $crate::MiMalloc;
         static WORLDS: &[$crate::WorldDesc] = &[$($worlds)*];
@@ -637,28 +626,28 @@ macro_rules! bootstrap {
         #[cfg(not(target_os = "android"))]
         #[inline(always)]
         fn main() {
-            $crate::run(WORLDS);
+            $crate::run(WORLDS, $header);
         }
         #[cfg(target_os = "android")]
         #[$crate::bevy::prelude::bevy_main]
         fn main() {
-            $crate::run(WORLDS);
+            $crate::run(WORLDS, $header);
         }
     };
-    (@roots ($($worlds:tt)*) Subsystem_for_Arxumbra::world_initialization($name:literal) { $($body:tt)* } $($rest:tt)*) => {
-        $crate::bootstrap! { @world ($($worlds)*) ($($rest)*) ($name) () () () ($($body)*) }
+    (@roots ($($worlds:tt)*) ($header:expr) Subsystem_for_Arxumbra::world_initialization($name:literal) { $($body:tt)* } $($rest:tt)*) => {
+        $crate::bootstrap! { @world ($($worlds)*) ($header) ($($rest)*) ($name) () () () ($($body)*) }
     };
-    (@roots ($($worlds:tt)*) , $($rest:tt)*) => {
-        $crate::bootstrap! { @roots ($($worlds)*) $($rest)* }
+    (@roots ($($worlds:tt)*) ($header:expr) , $($rest:tt)*) => {
+        $crate::bootstrap! { @roots ($($worlds)*) ($header) $($rest)* }
     };
-    (@roots ($($worlds:tt)*)) => {
-        $crate::bootstrap! { @done ($($worlds)*) }
+    (@roots ($($worlds:tt)*) ($header:expr)) => {
+        $crate::bootstrap! { @done ($($worlds)*) ($header) }
     };
-    (@world ($($worlds:tt)*) ($($rest:tt)*) ($init_name:literal) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) (, $($body:tt)*)) => {
-        $crate::bootstrap! { @world ($($worlds)*) ($($rest)*) ($init_name) ($($checks)*) ($($inits)*) ($($spawns)*) ($($body)*) }
+    (@world ($($worlds:tt)*) ($header:expr) ($($rest:tt)*) ($init_name:literal) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) (, $($body:tt)*)) => {
+        $crate::bootstrap! { @world ($($worlds)*) ($header) ($($rest)*) ($init_name) ($($checks)*) ($($inits)*) ($($spawns)*) ($($body)*) }
     };
-    (@world ($($worlds:tt)*) ($($rest:tt)*) ($init_name:literal) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) (Subsystem_for_Arxumbra::sprite_initialization($sname:literal) { x: $x:expr, y: $y:expr, w: $w:expr, h: $h:expr, c: $color:tt $(, i: $icon:expr)? $(,)? } $($body:tt)*)) => {
-        $crate::bootstrap! { @world ($($worlds)*) ($($rest)*) ($init_name)
+    (@world ($($worlds:tt)*) ($header:expr) ($($rest:tt)*) ($init_name:literal) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) (Subsystem_for_Arxumbra::sprite_initialization($sname:literal) { x: $x:expr, y: $y:expr, w: $w:expr, h: $h:expr, c: $color:tt $(, i: $icon:expr)? $(,)? } $($body:tt)*)) => {
+        $crate::bootstrap! { @world ($($worlds)*) ($header) ($($rest)*) ($init_name)
             ($($checks)* const _: () = assert!((($w as f32) >= 0.0) && (($w as f32) <= 100.0) && (($h as f32) >= 0.0) && (($h as f32) <= 100.0));)
             ($($inits)* $crate::SpriteBlueprint {
                 name: $sname,
@@ -674,22 +663,22 @@ macro_rules! bootstrap {
             ($($spawns)*)
             ($($body)*) }
     };
-    (@world ($($worlds:tt)*) ($($rest:tt)*) ($init_name:literal) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) (Subsystem_for_Arxumbra::world_spawning($wname:literal) { $(Subsystem_for_Arxumbra::sprite_spawning($pname:literal) {} $(,)?)* } $($body:tt)*)) => {
-        $crate::bootstrap! { @world ($($worlds)*) ($($rest)*) ($init_name)
+    (@world ($($worlds:tt)*) ($header:expr) ($($rest:tt)*) ($init_name:literal) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) (Subsystem_for_Arxumbra::world_spawning($wname:literal) { $(Subsystem_for_Arxumbra::sprite_spawning($pname:literal) {} $(,)?)* } $($body:tt)*)) => {
+        $crate::bootstrap! { @world ($($worlds)*) ($header) ($($rest)*) ($init_name)
             ($($checks)* const _: () = assert!($crate::str_eq($wname, $init_name));)
             ($($inits)*)
             ($($spawns)* $($crate::index_of(BLUEPRINTS, $pname),)*)
             ($($body)*) }
     };
-    (@world ($($worlds:tt)*) ($($rest:tt)*) ($init_name:literal) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) ()) => {
+    (@world ($($worlds:tt)*) ($header:expr) ($($rest:tt)*) ($init_name:literal) ($($checks:tt)*) ($($inits:tt)*) ($($spawns:tt)*) ()) => {
         $crate::bootstrap! { @roots ($($worlds)* {
             $($checks)*
             const BLUEPRINTS: &[$crate::SpriteBlueprint] = &[$($inits)*];
             const SPAWNS: &[usize] = &[$($spawns)*];
             $crate::WorldDesc { sprites: BLUEPRINTS, spawns: SPAWNS }
-        },) $($rest)* }
+        },) ($header) $($rest)* }
     };
-    ($($t:tt)*) => {
-        $crate::bootstrap! { @roots () $($t)* }
+    (header: $header:expr, $($t:tt)*) => {
+        $crate::bootstrap! { @roots () ($header) $($t)* }
     };
 }
