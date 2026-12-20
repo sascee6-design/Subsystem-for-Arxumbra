@@ -10,7 +10,7 @@ crate-type = ["rlib"]
 
 [dependencies.bevy]
 git = "https://github.com/bevyengine/bevy.git"
-branch = "main"
+tag = "v0.20.1"
 default-features = false
 features = [
     "std",
