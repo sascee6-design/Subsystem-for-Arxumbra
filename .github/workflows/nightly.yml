@@ -28,29 +28,26 @@ jobs:
           set -euo pipefail
           rustup toolchain install 1.100.1 --profile minimal --no-self-update --target x86_64-linux-android
           CARGO_PROFILE_DEV_OPT_LEVEL=0 CARGO_PROFILE_DEV_DEBUG=2 CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=true CARGO_PROFILE_DEV_OVERFLOW_CHECKS=true CARGO_PROFILE_DEV_INCREMENTAL=true CARGO_PROFILE_DEV_STRIP=none RUSTC_WRAPPER=sccache ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/30.0.16248370 CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang CC_x86_64_linux_android=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang CXX_x86_64_linux_android=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang++ AR_x86_64_linux_android=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar cargo +1.100.1 apk2 build --lib --target x86_64-linux-android
-          mkdir -p delivery/tombstones
           APK="target/debug/apk/Android-Subsystem-for-Arxumbra.apk"
-          cp "$APK" delivery/x86_64-Android-Subsystem-for-Arxumbra-Nightly-v0.0.0.0.0.0-s0.apk
-          unzip -l delivery/x86_64-Android-Subsystem-for-Arxumbra-Nightly-v0.0.0.0.0.0-s0.apk | grep -E 'lib/x86_64/'
+          unzip -l "$APK" | grep -E 'lib/x86_64/'
           set +e
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-          ls -la /dev/kvm > delivery/kvm.txt 2>&1
-          cat delivery/kvm.txt
+          ls -la /dev/kvm
           AVD_HOME="$RUNNER_TEMP/avd"
-          mkdir -p "$AVD_HOME" "$RUNNER_TEMP/android-home"
-          ANDROID_USER_HOME="$RUNNER_TEMP/android-home" ANDROID_AVD_HOME="$AVD_HOME" avdmanager create avd --force --name launch --package 'system-images;android-37.0;google_apis;x86_64' --path "$AVD_HOME/launch.avd" < <(printf 'no\n') > delivery/avd.txt 2>&1
-          echo "avd_exit=$?" >> delivery/avd.txt
-          ls -la "$AVD_HOME" >> delivery/avd.txt 2>&1
-          cat delivery/avd.txt
-          ANDROID_USER_HOME="$RUNNER_TEMP/android-home" ANDROID_AVD_HOME="$AVD_HOME" /usr/local/lib/android/sdk/emulator/emulator -avd launch -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > delivery/emulator.txt 2>&1 &
+          USER_HOME="$RUNNER_TEMP/android-home"
+          mkdir -p "$AVD_HOME" "$USER_HOME"
+          ANDROID_USER_HOME="$USER_HOME" ANDROID_AVD_HOME="$AVD_HOME" avdmanager create avd --force --name launch --package 'system-images;android-37.0;google_apis;x86_64' --path "$AVD_HOME/launch.avd" < <(printf 'no\n')
+          echo "avd_exit=$?"
+          ls -la "$AVD_HOME"
+          ANDROID_USER_HOME="$USER_HOME" ANDROID_AVD_HOME="$AVD_HOME" /usr/local/lib/android/sdk/emulator/emulator -avd launch -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 >/dev/null 2>&1 &
           EMU_PID=$!
           start_ts=$(date +%s)
           booted=0
           for _ in $(seq 1 150); do
             if ! kill -0 "$EMU_PID" 2>/dev/null; then
-              echo "EMULATOR_EXITED_EARLY" >> delivery/emulator.txt
+              echo "EMULATOR_EXITED_EARLY"
               break
             fi
             if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
@@ -59,61 +56,48 @@ jobs:
             fi
             sleep 2
           done
-          echo "booted=$booted boot_seconds=$(( $(date +%s) - start_ts ))" > delivery/device.txt
-          cat delivery/device.txt
+          echo "booted=$booted boot_seconds=$(( $(date +%s) - start_ts ))"
           if [ "$booted" -ne 1 ]; then
-            echo "EMULATOR_FAILED" > delivery/verdict.txt
-            cat delivery/verdict.txt
-            tail -n 120 delivery/emulator.txt
+            echo "VERDICT=EMULATOR_FAILED"
             kill "$EMU_PID" 2>/dev/null || true
             exit 0
           fi
-          adb shell getprop ro.build.version.sdk >> delivery/device.txt 2>&1
-          adb shell getprop ro.product.cpu.abi >> delivery/device.txt 2>&1
-          adb shell getprop ro.build.version.release >> delivery/device.txt 2>&1
+          echo "sdk=$(adb shell getprop ro.build.version.sdk | tr -d '\r') abi=$(adb shell getprop ro.product.cpu.abi | tr -d '\r') release=$(adb shell getprop ro.build.version.release | tr -d '\r')"
           adb shell wm size 1920x1080
           adb shell wm density 160
-          adb install -r -t delivery/x86_64-Android-Subsystem-for-Arxumbra-Nightly-v0.0.0.0.0.0-s0.apk > delivery/install.txt 2>&1
-          echo "exit_code=$?" >> delivery/install.txt
-          cat delivery/install.txt
+          INSTALL_OUT="$(adb install -r -t "$APK" 2>&1)"
+          INSTALL_RC=$?
+          echo "=== INSTALL (rc=$INSTALL_RC) ==="
+          echo "$INSTALL_OUT"
           adb logcat -c
-          adb shell am start -W -n Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra/android.app.NativeActivity > delivery/start.txt 2>&1
-          cat delivery/start.txt
+          echo "=== START ==="
+          adb shell am start -W -n Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra/android.app.NativeActivity 2>&1
           sleep 30
-          adb shell pidof Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra > delivery/pid.txt 2>&1
-          adb shell dumpsys activity activities > delivery/activity.txt 2>&1
-          adb shell dumpsys window windows > delivery/windows.txt 2>&1
-          adb exec-out screencap -p > delivery/screen.png 2>/dev/null
-          adb logcat -d > delivery/logcat.txt 2>&1
-          adb logcat -d -b crash > delivery/crash.txt 2>&1
-          adb shell ls /data/tombstones > delivery/tombstones.txt 2>&1
-          while IFS= read -r f; do
-            f=$(printf '%s' "$f" | tr -d '\r')
-            [ -n "$f" ] && adb pull "/data/tombstones/$f" "delivery/tombstones/$f" >/dev/null 2>&1
-          done < delivery/tombstones.txt
-          adb shell dumpsys package Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra > delivery/package.txt 2>&1
-          if ! grep -q 'Success' delivery/install.txt; then
-            echo INSTALL_FAILED > delivery/verdict.txt
-          elif [ -z "$(tr -d ' \r\n' < delivery/pid.txt)" ]; then
-            echo NOT_RUNNING > delivery/verdict.txt
-          elif grep -q 'ANR in Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra' delivery/logcat.txt; then
-            echo ANR > delivery/verdict.txt
-          elif grep -q 'Fatal signal' delivery/logcat.txt || [ -n "$(ls -A delivery/tombstones 2>/dev/null)" ]; then
-            echo NATIVE_CRASH > delivery/verdict.txt
-          elif grep -q 'FATAL EXCEPTION' delivery/logcat.txt && grep -q 'Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra' delivery/logcat.txt; then
-            echo JAVA_CRASH > delivery/verdict.txt
-          elif ! grep -q 'Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra' delivery/windows.txt; then
-            echo RUNNING_NO_WINDOW > delivery/verdict.txt
+          PID="$(adb shell pidof Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra 2>/dev/null | tr -d '\r')"
+          echo "=== PID: ${PID:-EMPTY} ==="
+          echo "=== WINDOWS ==="
+          WINDOWS="$(adb shell dumpsys window windows 2>&1)"
+          echo "$WINDOWS" | grep -iE 'arxumbra|nativeactivity|mCurrentFocus|mFocusedApp' || true
+          echo "=== CRASH BUFFER ==="
+          adb logcat -d -b crash 2>&1
+          echo "=== TOMBSTONES ==="
+          adb shell ls /data/tombstones 2>&1 || true
+          echo "=== FILTERED LOGCAT ==="
+          LOGCAT="$(adb logcat -d 2>&1)"
+          echo "$LOGCAT" | grep -iE 'bevy|wgpu|vulkan|egl|gles|surface|arxumbra|rust|android_main|fatal|panic|anr|unsatisfiedlink|dlopen|subsystem' | head -n 160 || true
+          if ! echo "$INSTALL_OUT" | grep -q 'Success'; then
+            echo "VERDICT=INSTALL_FAILED"
+          elif [ -z "$PID" ]; then
+            echo "VERDICT=NOT_RUNNING"
+          elif echo "$LOGCAT" | grep -q 'ANR in Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra'; then
+            echo "VERDICT=ANR"
+          elif echo "$LOGCAT" | grep -q 'Fatal signal'; then
+            echo "VERDICT=NATIVE_CRASH"
+          elif echo "$LOGCAT" | grep -q 'FATAL EXCEPTION' && echo "$LOGCAT" | grep -q 'Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra'; then
+            echo "VERDICT=JAVA_CRASH"
+          elif ! echo "$WINDOWS" | grep -q 'Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra'; then
+            echo "VERDICT=RUNNING_NO_WINDOW"
           else
-            echo RUNNING_WINDOW > delivery/verdict.txt
+            echo "VERDICT=RUNNING_WINDOW"
           fi
-          cat delivery/verdict.txt
-          cat delivery/crash.txt
-          tail -n 200 delivery/logcat.txt
           adb emu kill >/dev/null 2>&1
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always()
-        with:
-          name: x86_64-Android-Subsystem-for-Arxumbra-Nightly-v0.0.0.0.0.0-s0
-          path: delivery/
-          retention-days: 30
