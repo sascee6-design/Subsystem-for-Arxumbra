@@ -36,3 +36,5 @@ git = "https://github.com/microsoft/mimalloc.git"
 tag = "v3.7.2"
 default-features = false
 features = []
+[features]
+debug = ["bevy/debug"]
