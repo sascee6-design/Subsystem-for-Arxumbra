@@ -98,5 +98,4 @@ jobs:
             echo "VERDICT=RUNNING_WINDOW"
           fi
           timeout 10 adb emu kill >/dev/null 2>&1 || true
-          kill "$EMU_PID" 2>/dev/null || true
-          wait "$EMU_PID" 2>/dev/null || true
+          kill -9 "$EMU_PID" 2>/dev/null || true
