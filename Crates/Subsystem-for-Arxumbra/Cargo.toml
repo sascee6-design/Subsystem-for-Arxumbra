@@ -33,7 +33,7 @@ features = [
 
 [dependencies.mimalloc]
 git = "https://github.com/microsoft/mimalloc.git"
-branch = "main"
+tag = "v3.7.2"
 default-features = false
 features = []
 
