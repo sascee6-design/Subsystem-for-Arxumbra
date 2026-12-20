@@ -241,39 +241,61 @@ jobs:
           packages: "platform-tools emulator platforms;android-37.0 system-images;android-37.0;google_apis;x86_64"
       - if: always()
         run: |
+          set +e
           mkdir -p delivery/tombstones
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-          avdmanager create avd --force --name launch --package 'system-images;android-37.0;google_apis;x86_64' --device pixel_6
+          ls -la /dev/kvm > delivery/kvm.txt 2>&1
+          cat delivery/kvm.txt
+          printf 'no\n' | avdmanager create avd --force --name launch --package 'system-images;android-37.0;google_apis;x86_64' --device pixel_6 > delivery/avd.txt 2>&1
+          cat delivery/avd.txt
           /usr/local/lib/android/sdk/emulator/emulator -avd launch -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > delivery/emulator.txt 2>&1 &
+          EMU_PID=$!
           start_ts=$(date +%s)
-          timeout 180 adb wait-for-device || true
-          timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = "1" ]; do sleep 2; done' || true
-          echo "boot_seconds=$(( $(date +%s) - start_ts ))" > delivery/device.txt
-          adb shell getprop ro.build.version.sdk >> delivery/device.txt 2>&1 || true
-          adb shell getprop ro.product.cpu.abi >> delivery/device.txt 2>&1 || true
-          adb shell getprop ro.build.version.release >> delivery/device.txt 2>&1 || true
-          adb shell wm size 1920x1080 || true
-          adb shell wm density 160 || true
+          booted=0
+          for _ in $(seq 1 150); do
+            if ! kill -0 "$EMU_PID" 2>/dev/null; then
+              echo "EMULATOR_EXITED_EARLY" >> delivery/emulator.txt
+              break
+            fi
+            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
+              booted=1
+              break
+            fi
+            sleep 2
+          done
+          echo "booted=$booted boot_seconds=$(( $(date +%s) - start_ts ))" > delivery/device.txt
+          if [ "$booted" -ne 1 ]; then
+            echo "EMULATOR_FAILED" > delivery/verdict.txt
+            cat delivery/verdict.txt
+            tail -n 120 delivery/emulator.txt
+            kill "$EMU_PID" 2>/dev/null || true
+            exit 0
+          fi
+          adb shell getprop ro.build.version.sdk >> delivery/device.txt 2>&1
+          adb shell getprop ro.product.cpu.abi >> delivery/device.txt 2>&1
+          adb shell getprop ro.build.version.release >> delivery/device.txt 2>&1
+          adb shell wm size 1920x1080
+          adb shell wm density 160
           APK="apk_in/x86_64-Android-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0.apk"
           adb install -r -t "$APK" > delivery/install.txt 2>&1
           echo "exit_code=$?" >> delivery/install.txt
-          adb logcat -c || true
-          adb shell am start -W -n Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra/android.app.NativeActivity > delivery/start.txt 2>&1 || true
+          adb logcat -c
+          adb shell am start -W -n Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra/android.app.NativeActivity > delivery/start.txt 2>&1
           sleep 30
-          adb shell pidof Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra > delivery/pid.txt 2>&1 || true
-          adb shell dumpsys activity activities > delivery/activity.txt 2>&1 || true
-          adb shell dumpsys window windows > delivery/windows.txt 2>&1 || true
-          adb exec-out screencap -p > delivery/screen.png 2>/dev/null || true
-          adb logcat -d > delivery/logcat.txt 2>&1 || true
-          adb logcat -d -b crash > delivery/crash.txt 2>&1 || true
-          adb shell ls /data/tombstones > delivery/tombstones.txt 2>&1 || true
+          adb shell pidof Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra > delivery/pid.txt 2>&1
+          adb shell dumpsys activity activities > delivery/activity.txt 2>&1
+          adb shell dumpsys window windows > delivery/windows.txt 2>&1
+          adb exec-out screencap -p > delivery/screen.png 2>/dev/null
+          adb logcat -d > delivery/logcat.txt 2>&1
+          adb logcat -d -b crash > delivery/crash.txt 2>&1
+          adb shell ls /data/tombstones > delivery/tombstones.txt 2>&1
           while IFS= read -r f; do
             f=$(printf '%s' "$f" | tr -d '\r')
-            [ -n "$f" ] && adb pull "/data/tombstones/$f" "delivery/tombstones/$f" >/dev/null 2>&1 || true
+            [ -n "$f" ] && adb pull "/data/tombstones/$f" "delivery/tombstones/$f" >/dev/null 2>&1
           done < delivery/tombstones.txt
-          adb shell dumpsys package Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra > delivery/package.txt 2>&1 || true
+          adb shell dumpsys package Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra > delivery/package.txt 2>&1
           if ! grep -q 'Success' delivery/install.txt; then
             echo INSTALL_FAILED > delivery/verdict.txt
           elif [ -z "$(tr -d ' \r\n' < delivery/pid.txt)" ]; then
@@ -291,7 +313,7 @@ jobs:
           fi
           cat delivery/verdict.txt
           tail -n 200 delivery/logcat.txt
-          adb emu kill >/dev/null 2>&1 || true
+          adb emu kill >/dev/null 2>&1
           test -s delivery/verdict.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
