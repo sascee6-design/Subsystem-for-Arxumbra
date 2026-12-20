@@ -10,6 +10,7 @@ jobs:
   nightly:
     name: x86_64-Android-Subsystem-for-Arxumbra-Nightly-v0.0.0.0.0.0-s0
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -50,7 +51,7 @@ jobs:
               echo "EMULATOR_EXITED_EARLY"
               break
             fi
-            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
+            if [ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
               booted=1
               break
             fi
@@ -62,31 +63,38 @@ jobs:
             kill "$EMU_PID" 2>/dev/null || true
             exit 0
           fi
-          echo "sdk=$(adb shell getprop ro.build.version.sdk | tr -d '\r') abi=$(adb shell getprop ro.product.cpu.abi | tr -d '\r') release=$(adb shell getprop ro.build.version.release | tr -d '\r')"
-          adb shell wm size 1920x1080
-          adb shell wm density 160
-          INSTALL_OUT="$(adb install -r -t "$APK" 2>&1)"
+          echo "sdk=$(timeout 10 adb shell getprop ro.build.version.sdk | tr -d '\r') abi=$(timeout 10 adb shell getprop ro.product.cpu.abi | tr -d '\r') release=$(timeout 10 adb shell getprop ro.build.version.release | tr -d '\r')"
+          timeout 10 adb shell wm size 1920x1080
+          timeout 10 adb shell wm density 160
+          INSTALL_OUT="$(timeout 60 adb install -r -t "$APK" 2>&1)"
           INSTALL_RC=$?
           echo "=== INSTALL (rc=$INSTALL_RC) ==="
           echo "$INSTALL_OUT"
-          adb logcat -c
+          timeout 10 adb logcat -c
           echo "=== START ==="
-          adb shell am start -W -n Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra/android.app.NativeActivity 2>&1
-          sleep 30
-          PID="$(adb shell pidof Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra 2>/dev/null | tr -d '\r')"
+          timeout 30 adb shell am start -W -n Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra/android.app.NativeActivity 2>&1
+          sleep 10
+          if kill -0 "$EMU_PID" 2>/dev/null; then
+            echo "=== EMU_ALIVE: yes ==="
+          else
+            echo "=== EMU_ALIVE: no ==="
+          fi
+          PID="$(timeout 10 adb shell pidof Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra 2>/dev/null | tr -d '\r')"
           echo "=== PID: ${PID:-EMPTY} ==="
           echo "=== WINDOWS ==="
-          WINDOWS="$(adb shell dumpsys window windows 2>&1)"
+          WINDOWS="$(timeout 15 adb shell dumpsys window windows 2>&1)"
           echo "$WINDOWS" | grep -iE 'arxumbra|nativeactivity|mCurrentFocus|mFocusedApp' || true
           echo "=== CRASH BUFFER ==="
-          adb logcat -d -b crash 2>&1
+          timeout 15 adb logcat -d -b crash 2>&1 || true
           echo "=== TOMBSTONES ==="
-          adb shell ls /data/tombstones 2>&1 || true
+          timeout 10 adb shell ls /data/tombstones 2>&1 || true
           echo "=== FILTERED LOGCAT ==="
-          LOGCAT="$(adb logcat -d 2>&1)"
+          LOGCAT="$(timeout 15 adb logcat -d 2>&1)"
           echo "$LOGCAT" | grep -iE 'bevy|wgpu|vulkan|egl|gles|surface|arxumbra|rust|android_main|fatal|panic|anr|unsatisfiedlink|dlopen|subsystem' | head -n 260 || true
           if ! echo "$INSTALL_OUT" | grep -q 'Success'; then
             echo "VERDICT=INSTALL_FAILED"
+          elif ! kill -0 "$EMU_PID" 2>/dev/null; then
+            echo "VERDICT=EMULATOR_DIED_AFTER_LAUNCH"
           elif [ -z "$PID" ]; then
             echo "VERDICT=NOT_RUNNING"
           elif echo "$LOGCAT" | grep -q 'ANR in Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra'; then
@@ -100,4 +108,5 @@ jobs:
           else
             echo "VERDICT=RUNNING_WINDOW"
           fi
-          adb emu kill >/dev/null 2>&1
+          timeout 10 adb emu kill >/dev/null 2>&1 || true
+          kill "$EMU_PID" 2>/dev/null || true
