@@ -20,7 +20,7 @@ jobs:
           tool: sccache@0.21.0,cargo-apk2@1.6.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
-          shared-key: nightly-debug-android-x86_64
+          shared-key: nightly-rm-s0-debug-android-x86_64
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
         with:
           cmdline-tools-version: "14742923"
@@ -40,70 +40,63 @@ jobs:
           USER_HOME="$RUNNER_TEMP/android-home"
           mkdir -p "$AVD_HOME" "$USER_HOME"
           ANDROID_USER_HOME="$USER_HOME" ANDROID_AVD_HOME="$AVD_HOME" avdmanager create avd --force --name launch --package 'system-images;android-37.0;google_apis;x86_64' --path "$AVD_HOME/launch.avd" < <(printf 'no\n')
-          echo "avd_exit=$?"
-          ls -la "$AVD_HOME"
-          for GPU in angle_indirect swiftshader; do
-            echo "=== TEST GPU=$GPU ==="
-            ANDROID_USER_HOME="$USER_HOME" ANDROID_AVD_HOME="$AVD_HOME" /usr/local/lib/android/sdk/emulator/emulator -avd launch -no-window -no-audio -no-boot-anim -no-snapshot -gpu "$GPU" -memory 4096 >/dev/null 2>&1 &
-            EMU_PID=$!
-            start_ts=$(date +%s)
-            booted=0
-            for _ in $(seq 1 120); do
-              if ! kill -0 "$EMU_PID" 2>/dev/null; then
-                echo "EMULATOR_EXITED_EARLY gpu=$GPU"
-                break
-              fi
-              if [ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
-                booted=1
-                break
-              fi
-              sleep 2
-            done
-            echo "gpu=$GPU booted=$booted boot_seconds=$(( $(date +%s) - start_ts ))"
-            if [ "$booted" -ne 1 ]; then
-              echo "VERDICT_$GPU=EMULATOR_FAILED"
-              kill "$EMU_PID" 2>/dev/null || true
-              wait "$EMU_PID" 2>/dev/null || true
-              continue
+          ANDROID_USER_HOME="$USER_HOME" ANDROID_AVD_HOME="$AVD_HOME" /usr/local/lib/android/sdk/emulator/emulator -avd launch -no-window -no-audio -no-boot-anim -no-snapshot -gpu angle_indirect -memory 4096 >/dev/null 2>&1 &
+          EMU_PID=$!
+          start_ts=$(date +%s)
+          booted=0
+          for _ in $(seq 1 120); do
+            if ! kill -0 "$EMU_PID" 2>/dev/null; then
+              echo "EMULATOR_EXITED_EARLY"
+              break
             fi
-            timeout 10 adb shell wm size 1920x1080
-            timeout 10 adb shell wm density 160
-            INSTALL_OUT="$(timeout 60 adb install -r -t "$APK" 2>&1)"
-            INSTALL_RC=$?
-            echo "=== INSTALL gpu=$GPU (rc=$INSTALL_RC) ==="
-            echo "$INSTALL_OUT" | tail -n 5
-            timeout 10 adb logcat -c
-            echo "=== LIVE LOGCAT gpu=$GPU ==="
-            timeout 35 adb logcat -v time 2>&1 | grep --line-buffered -iE 'bevy|wgpu|vulkan|egl|gles|surface|arxumbra|rust|android_main|fatal|panic|anr|unsatisfiedlink|dlopen|subsystem|swiftshader|angle' | head -n 200 &
-            LOG_PID=$!
-            echo "=== START gpu=$GPU ==="
-            timeout 30 adb shell am start -W -n Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra/android.app.NativeActivity 2>&1
-            sleep 15
-            if kill -0 "$EMU_PID" 2>/dev/null; then
-              echo "=== EMU_ALIVE gpu=$GPU: yes ==="
-            else
-              echo "=== EMU_ALIVE gpu=$GPU: no ==="
+            if [ "$(timeout 10 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
+              booted=1
+              break
             fi
-            PID="$(timeout 10 adb shell pidof Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra 2>/dev/null | tr -d '\r')"
-            echo "=== PID gpu=$GPU: ${PID:-EMPTY} ==="
-            WINDOWS="$(timeout 15 adb shell dumpsys window windows 2>&1)"
-            echo "=== WINDOWS gpu=$GPU ==="
-            echo "$WINDOWS" | grep -iE 'arxumbra|nativeactivity|mCurrentFocus|mFocusedApp' || true
-            kill "$LOG_PID" 2>/dev/null || true
-            wait "$LOG_PID" 2>/dev/null || true
-            if ! echo "$INSTALL_OUT" | grep -q 'Success'; then
-              echo "VERDICT_$GPU=INSTALL_FAILED"
-            elif ! kill -0 "$EMU_PID" 2>/dev/null; then
-              echo "VERDICT_$GPU=EMULATOR_DIED_AFTER_LAUNCH"
-            elif [ -z "$PID" ]; then
-              echo "VERDICT_$GPU=NOT_RUNNING"
-            elif ! echo "$WINDOWS" | grep -q 'Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra'; then
-              echo "VERDICT_$GPU=RUNNING_NO_WINDOW"
-            else
-              echo "VERDICT_$GPU=RUNNING_WINDOW"
-            fi
-            timeout 10 adb emu kill >/dev/null 2>&1 || true
-            kill "$EMU_PID" 2>/dev/null || true
-            wait "$EMU_PID" 2>/dev/null || true
-            sleep 3
+            sleep 2
           done
+          echo "booted=$booted boot_seconds=$(( $(date +%s) - start_ts ))"
+          if [ "$booted" -ne 1 ]; then
+            echo "VERDICT=EMULATOR_FAILED"
+            kill "$EMU_PID" 2>/dev/null || true
+            exit 0
+          fi
+          timeout 10 adb shell wm size 1920x1080
+          timeout 10 adb shell wm density 160
+          INSTALL_OUT="$(timeout 60 adb install -r -t "$APK" 2>&1)"
+          INSTALL_RC=$?
+          echo "=== INSTALL (rc=$INSTALL_RC) ==="
+          echo "$INSTALL_OUT" | tail -n 5
+          timeout 10 adb logcat -c
+          echo "=== LIVE LOGCAT ==="
+          timeout 35 adb logcat -v time 2>&1 | grep --line-buffered -iE 'bevy|wgpu|vulkan|egl|gles|surface|arxumbra|rust|android_main|fatal|panic|anr|unsatisfiedlink|dlopen|subsystem|angle' | head -n 200 &
+          LOG_PID=$!
+          echo "=== START ==="
+          timeout 30 adb shell am start -W -n Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra/android.app.NativeActivity 2>&1
+          sleep 15
+          if kill -0 "$EMU_PID" 2>/dev/null; then
+            echo "=== EMU_ALIVE: yes ==="
+          else
+            echo "=== EMU_ALIVE: no ==="
+          fi
+          PID="$(timeout 10 adb shell pidof Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra 2>/dev/null | tr -d '\r')"
+          echo "=== PID: ${PID:-EMPTY} ==="
+          WINDOWS="$(timeout 15 adb shell dumpsys window windows 2>&1)"
+          echo "=== WINDOWS ==="
+          echo "$WINDOWS" | grep -iE 'arxumbra|nativeactivity|mCurrentFocus|mFocusedApp' || true
+          kill "$LOG_PID" 2>/dev/null || true
+          wait "$LOG_PID" 2>/dev/null || true
+          if ! echo "$INSTALL_OUT" | grep -q 'Success'; then
+            echo "VERDICT=INSTALL_FAILED"
+          elif ! kill -0 "$EMU_PID" 2>/dev/null; then
+            echo "VERDICT=EMULATOR_DIED_AFTER_LAUNCH"
+          elif [ -z "$PID" ]; then
+            echo "VERDICT=NOT_RUNNING"
+          elif ! echo "$WINDOWS" | grep -q 'Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra'; then
+            echo "VERDICT=RUNNING_NO_WINDOW"
+          else
+            echo "VERDICT=RUNNING_WINDOW"
+          fi
+          timeout 10 adb emu kill >/dev/null 2>&1 || true
+          kill "$EMU_PID" 2>/dev/null || true
+          wait "$EMU_PID" 2>/dev/null || true
