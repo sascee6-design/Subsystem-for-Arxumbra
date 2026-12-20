@@ -27,7 +27,7 @@ jobs:
       - run: |
           set -euo pipefail
           rustup toolchain install 1.100.1 --profile minimal --no-self-update --target x86_64-linux-android
-          CARGO_PROFILE_DEV_OPT_LEVEL=0 CARGO_PROFILE_DEV_DEBUG=2 CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=true CARGO_PROFILE_DEV_OVERFLOW_CHECKS=true CARGO_PROFILE_DEV_INCREMENTAL=true CARGO_PROFILE_DEV_STRIP=none RUSTC_WRAPPER=sccache ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/30.0.16248370 CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang CC_x86_64_linux_android=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang CXX_x86_64_linux_android=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang++ AR_x86_64_linux_android=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar cargo +1.100.1 apk2 build --lib --target x86_64-linux-android
+          CARGO_PROFILE_DEV_OPT_LEVEL=0 CARGO_PROFILE_DEV_DEBUG=2 CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=true CARGO_PROFILE_DEV_OVERFLOW_CHECKS=true CARGO_PROFILE_DEV_INCREMENTAL=true CARGO_PROFILE_DEV_STRIP=none RUSTC_WRAPPER=sccache ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/30.0.16248370 CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang CC_x86_64_linux_android=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang CXX_x86_64_linux_android=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang++ AR_x86_64_linux_android=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar cargo +1.100.1 apk2 build --lib --target x86_64-linux-android --features Subsystem-for-Arxumbra/debug
           APK="target/debug/apk/Android-Subsystem-for-Arxumbra.apk"
           unzip -l "$APK" | grep -E 'lib/x86_64/'
           set +e
@@ -84,7 +84,7 @@ jobs:
           adb shell ls /data/tombstones 2>&1 || true
           echo "=== FILTERED LOGCAT ==="
           LOGCAT="$(adb logcat -d 2>&1)"
-          echo "$LOGCAT" | grep -iE 'bevy|wgpu|vulkan|egl|gles|surface|arxumbra|rust|android_main|fatal|panic|anr|unsatisfiedlink|dlopen|subsystem' | head -n 160 || true
+          echo "$LOGCAT" | grep -iE 'bevy|wgpu|vulkan|egl|gles|surface|arxumbra|rust|android_main|fatal|panic|anr|unsatisfiedlink|dlopen|subsystem' | head -n 260 || true
           if ! echo "$INSTALL_OUT" | grep -q 'Success'; then
             echo "VERDICT=INSTALL_FAILED"
           elif [ -z "$PID" ]; then
