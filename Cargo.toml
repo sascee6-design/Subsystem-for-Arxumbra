@@ -1,10 +1,6 @@
-[workspace]
-members = ["Crates/Subsystem-for-Arxumbra"]
-resolver = "3"
-
 [package]
 name = "android-subsystem-for-arxumbra"
-version = "0.2.0"
+version = "0.4.0"
 edition = "2024"
 publish = false
 autobins = false
@@ -19,7 +15,33 @@ name = "Android-Subsystem-for-Arxumbra"
 path = "src/main.rs"
 
 [dependencies]
-Subsystem-for-Arxumbra = { path = "Crates/Subsystem-for-Arxumbra" }
+mimalloc = { git = "https://github.com/microsoft/mimalloc.git", tag = "v3.7.2", default-features = false }
+
+[dependencies.bevy]
+git = "https://github.com/bevyengine/bevy.git"
+tag = "v0.20.1"
+default-features = false
+features = [
+    "std",
+    "async_executor",
+    "multi_threaded",
+    "bevy_asset",
+    "bevy_camera",
+    "bevy_core_pipeline",
+    "bevy_image",
+    "bevy_mesh",
+    "bevy_render",
+    "bevy_sprite",
+    "bevy_sprite_render",
+    "bevy_window",
+    "bevy_winit",
+    "android-native-activity",
+    "x11",
+    "wayland",
+]
+
+[features]
+debug = ["bevy/debug"]
 
 [profile.release]
 opt-level = 3
