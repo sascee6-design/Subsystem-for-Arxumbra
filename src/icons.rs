@@ -3,19 +3,19 @@
 
 use Subsystem_for_Arxumbra::Icon;
 
-pub const SIZE: usize = 512;
+pub const SIZE: usize = 128;
 const SAMPLES: usize = 2;
 const OUT: usize = SIZE * SIZE * 4;
 const DARK: [f32; 3] = [16.0, 18.0, 16.0];
 const LIGHT: [f32; 3] = [242.0, 244.0, 236.0];
 const BACKGROUND: [f32; 3] = [223.0, 255.0, 87.0];
 const STROKE: [f32; 3] = [16.0, 18.0, 16.0];
-const COS: f32 = 1;
-const SIN: f32 = 0;
+const COS: f32 = 1.0;
+const SIN: f32 = 0.0;
 const ROTATE: bool = false;
 const BACKGROUND_ALPHA: f32 = 0.0;
 const SCALE: f32 = 0.92;
-const DOT_RATIO: f32 = 0.125;
+const DOT_RATIO: f32 = 0.0;
 const STROKE_RATIO: f32 = 0.018;
 const CORNER_RATIO: f32 = 0.22;
 
