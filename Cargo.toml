@@ -21,6 +21,17 @@ path = "src/main.rs"
 [dependencies]
 Subsystem-for-Arxumbra = { path = "Crates/Subsystem-for-Arxumbra" }
 
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+debug = false
+debug-assertions = false
+overflow-checks = false
+incremental = false
+panic = "abort"
+
 [package.metadata.android]
 package = "Help_From_the_Void_Independent_Systems.Android_Subsystem_for_Arxumbra"
 apk_name = "Android-Subsystem-for-Arxumbra"
