@@ -8,6 +8,9 @@ autobins = false
 [lib]
 crate-type = ["rlib"]
 
+[dependencies]
+mimalloc = { git = "https://github.com/microsoft/mimalloc.git", tag = "v3.7.2", default-features = false }
+
 [dependencies.bevy]
 git = "https://github.com/bevyengine/bevy.git"
 tag = "v0.20.1"
@@ -31,10 +34,5 @@ features = [
     "wayland",
 ]
 
-[dependencies.mimalloc]
-git = "https://github.com/microsoft/mimalloc.git"
-tag = "v3.7.2"
-default-features = false
-features = []
 [features]
 debug = ["bevy/debug"]
