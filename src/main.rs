@@ -37,7 +37,7 @@ const COS: f32 = 1.0;
 const SIN: f32 = 0.0;
 const ROTATE: bool = false;
 const BACKGROUND_ALPHA: f32 = 0.0;
-const SCALE: f32 = 0.81;
+const SCALE: f32 = 0.92;
 const DOT_RATIO: f32 = 0.125;
 const STROKE_RATIO: f32 = 0.018;
 const CORNER_RATIO: f32 = 0.22;
@@ -305,7 +305,7 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
                             flex_shrink: 0.0,
                             ..default()
                         },
-                        FocusPolicy::Block,
+                        bevy::ui::FocusPolicy::Block,
                         NavInteraction::None,
                         Nav(index),
                         BackgroundColor(color(if index == 0 { 0x303030 } else { 0x181818 })),
