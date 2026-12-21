@@ -1,62 +1,113 @@
-const FLASK_BUFFER: [u8; 16384] = rasterize_flask();
-pub const FLASK: &[u8] = &FLASK_BUFFER;
+// Generated locally by Arxumbra Icon Lab. No runtime assets.
+#![allow(long_running_const_eval)]
+
+use Subsystem_for_Arxumbra::Icon;
+
+pub const SIZE: usize = 512;
+const SAMPLES: usize = 2;
+const OUT: usize = SIZE * SIZE * 4;
+const DARK: [f32; 3] = [16.0, 18.0, 16.0];
+const LIGHT: [f32; 3] = [242.0, 244.0, 236.0];
+const BACKGROUND: [f32; 3] = [223.0, 255.0, 87.0];
+const STROKE: [f32; 3] = [16.0, 18.0, 16.0];
+const COS: f32 = 1;
+const SIN: f32 = 0;
+const ROTATE: bool = false;
+const BACKGROUND_ALPHA: f32 = 0.0;
+const SCALE: f32 = 0.92;
+const DOT_RATIO: f32 = 0.125;
+const STROKE_RATIO: f32 = 0.018;
+const CORNER_RATIO: f32 = 0.22;
+
+static BUFFER: [u8; OUT] = rasterize();
+pub const YIN_YANG: Icon = Icon { side: SIZE as u32, rgba: &BUFFER };
 
 #[inline(always)]
-const fn max32(a: f32, b: f32) -> f32 {
-    if a > b { a } else { b }
+const fn inside_round_rect(x: f32, y: f32, size: f32, radius: f32) -> bool {
+    if x < 0.0 || y < 0.0 || x >= size || y >= size { return false; }
+    if radius <= 0.0 { return true; }
+    let cx = if x < radius { radius } else if x >= size - radius { size - radius } else { x };
+    let cy = if y < radius { radius } else if y >= size - radius { size - radius } else { y };
+    let dx = x - cx;
+    let dy = y - cy;
+    dx * dx + dy * dy <= radius * radius
 }
 
 #[inline(always)]
-const fn min32(a: f32, b: f32) -> f32 {
-    if a < b { a } else { b }
+const fn accumulate(out: &mut [f32; 4], color: [f32; 3], alpha: f32) {
+    out[0] += color[0] * alpha;
+    out[1] += color[1] * alpha;
+    out[2] += color[2] * alpha;
+    out[3] += alpha;
 }
 
-#[inline(always)]
-const fn clamp01(v: f32) -> f32 {
-    if v < 0.0 { 0.0 } else if v > 1.0 { 1.0 } else { v }
-}
-
-#[inline(always)]
-const fn rect_sdf(px: f32, py: f32, x0: f32, y0: f32, x1: f32, y1: f32) -> f32 {
-    max32(max32(x0 - px, px - x1), max32(y0 - py, py - y1))
-}
-
-#[inline(always)]
-const fn rasterize_flask() -> [u8; 16384] {
-    let mut buf = [0u8; 16384];
-    let mut i = 0;
-    while i < 4096 {
-        let px = (i & 63) as f32 + 0.5;
-        let py = (i >> 6) as f32 + 0.5;
-        let sl = -(35.0 * (px - 27.0) + 19.0 * (py - 19.0)) / 39.824617;
-        let sr = (35.0 * (px - 37.0) - 19.0 * (py - 19.0)) / 39.824617;
-        let rim = rect_sdf(px, py, 21.0, 2.0, 43.0, 6.0);
-        let neck = rect_sdf(px, py, 27.0, 6.0, 37.0, 19.0);
-        let body = max32(max32(19.0 - py, py - 54.0), max32(sl, sr));
-        let gs = min32(min32(rim, neck), body);
-        let abs_gs = if gs < 0.0 { -gs } else { gs };
-        let glass = max32(clamp01(1.9 - abs_gs), clamp01(0.5 - rim));
-        let ls = max32(max32(max32(sl + 4.0, sr + 4.0), 30.0 - py), py - 51.0);
-        let liq = clamp01(0.5 - ls);
-        let lv = liq * (1.0 - glass);
-        let a = glass + lv;
-        if a > 0.0 {
-            let d = clamp01((py - 30.0) / 21.0);
-            let gl = clamp01(1.0 - ((px - 32.0) * (px - 32.0) + (py - 40.5) * (py - 40.5)) / 169.0);
-            let boost = gl * gl * 0.6;
-            let br = 14.0 + 60.0 * d;
-            let bg = 165.0 + 57.0 * d;
-            let bb = 233.0 - 105.0 * d;
-            let lr = br + (255.0 - br) * boost;
-            let lg = bg + (255.0 - bg) * boost;
-            let lb = bb + (255.0 - bb) * boost;
-            let o = i * 4;
-            buf[o] = ((255.0 * glass + lr * lv) / a + 0.5) as u8;
-            buf[o + 1] = ((255.0 * glass + lg * lv) / a + 0.5) as u8;
-            buf[o + 2] = ((255.0 * glass + lb * lv) / a + 0.5) as u8;
-            buf[o + 3] = (a * 255.0 + 0.5) as u8;
+const fn rasterize() -> [u8; OUT] {
+    let mut pixels = [0u8; OUT];
+    let size = SIZE as f32;
+    let center = size * 0.5;
+    let radius = center * SCALE;
+    let half = radius * 0.5;
+    let dot = radius * DOT_RATIO;
+    let ring = radius * STROKE_RATIO;
+    let outer2 = radius * radius;
+    let half2 = half * half;
+    let dot2 = dot * dot;
+    let inner = radius - ring;
+    let inner2 = inner * inner;
+    let corner = size * CORNER_RATIO;
+    let inv_samples = 1.0 / SAMPLES as f32;
+    let inv_total = 1.0 / (SAMPLES * SAMPLES) as f32;
+    let mut y = 0usize;
+    while y < SIZE {
+        let mut x = 0usize;
+        while x < SIZE {
+            let mut sum = [0.0f32; 4];
+            let mut sy = 0usize;
+            while sy < SAMPLES {
+                let mut sx = 0usize;
+                while sx < SAMPLES {
+                    let px = x as f32 + (sx as f32 + 0.5) * inv_samples;
+                    let py = y as f32 + (sy as f32 + 0.5) * inv_samples;
+                    let mut sample = [0.0f32; 4];
+                    if BACKGROUND_ALPHA > 0.0 && inside_round_rect(px, py, size, corner) {
+                        accumulate(&mut sample, BACKGROUND, BACKGROUND_ALPHA);
+                    }
+                    let dx = px - center;
+                    let dy = py - center;
+                    let qx = if ROTATE { COS * dx - SIN * dy } else { dx };
+                    let qy = if ROTATE { SIN * dx + COS * dy } else { dy };
+                    let distance2 = qx * qx + qy * qy;
+                    if distance2 <= outer2 {
+                        let top_y = qy + half;
+                        let bottom_y = qy - half;
+                        let in_top = qx * qx + top_y * top_y <= half2;
+                        let in_bottom = qx * qx + bottom_y * bottom_y <= half2;
+                        let mut color = if qx < 0.0 || in_top { DARK } else { LIGHT };
+                        if in_bottom { color = LIGHT; }
+                        if ring > 0.0 && distance2 >= inner2 { color = STROKE; }
+                        if dot > 0.0 {
+                            if qx * qx + top_y * top_y <= dot2 { color = LIGHT; }
+                            if qx * qx + bottom_y * bottom_y <= dot2 { color = DARK; }
+                        }
+                        sample = [color[0] * 255.0, color[1] * 255.0, color[2] * 255.0, 255.0];
+                    }
+                    sum[0] += sample[0];
+                    sum[1] += sample[1];
+                    sum[2] += sample[2];
+                    sum[3] += sample[3];
+                    sx += 1;
+                }
+                sy += 1;
+            }
+            let offset = (y * SIZE + x) * 4;
+            let color_scale = if sum[3] > 0.0 { 255.0 / sum[3] } else { 0.0 };
+            pixels[offset] = (sum[0] * color_scale + 0.5) as u8;
+            pixels[offset + 1] = (sum[1] * color_scale + 0.5) as u8;
+            pixels[offset + 2] = (sum[2] * color_scale + 0.5) as u8;
+            pixels[offset + 3] = (sum[3] * inv_total + 0.5) as u8;
+            x += 1;
         }
-        i += 1;
+        y += 1;
     }
-    buf
+    pixels
 }
