@@ -5,7 +5,6 @@ use bevy::asset::RenderAssetUsages;
 use bevy::image::Image;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use bevy::window::{PrimaryWindow, WindowResized};
 #[cfg(not(target_os = "android"))]
 use bevy::window::{MonitorSelection, WindowMode};
 use mimalloc::MiMalloc;
@@ -13,38 +12,29 @@ use mimalloc::MiMalloc;
 #[global_allocator]
 static ALLOCATOR: MiMalloc = MiMalloc;
 
-#[derive(Clone, Copy)]
-struct Rect {
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-}
-
-#[derive(Clone, Copy)]
-struct SpriteSpec {
-    rect: Rect,
-    color: u32,
-    icon: bool,
-}
+#[derive(Resource)]
+struct Page(u8);
 
 #[derive(Component, Clone, Copy)]
-struct Place {
-    rect: Rect,
-    square: bool,
-}
+struct Nav(u8);
+
+#[derive(Component, Clone, Copy)]
+struct Mark(u8);
+
+#[derive(Component, Clone, Copy)]
+struct View(u8);
 
 // Compile-time Yin-Yang. These constants live directly in main.rs.
 const SIZE: usize = 128;
 const SAMPLES: usize = 2;
 const OUT: usize = SIZE * SIZE * 4;
-const DARK: [f32; 3] = [40.0, 35.0, 29.0];
-const LIGHT: [f32; 3] = [238.0, 231.0, 216.0];
-const BACKGROUND: [f32; 3] = [200.0, 189.0, 167.0];
-const STROKE: [f32; 3] = [40.0, 35.0, 29.0];
-const COS: f32 = 0.37460659;
-const SIN: f32 = -0.92718385;
-const ROTATE: bool = true;
+const DARK: [f32; 3] = [16.0, 18.0, 16.0];
+const LIGHT: [f32; 3] = [242.0, 244.0, 236.0];
+const BACKGROUND: [f32; 3] = [223.0, 255.0, 87.0];
+const STROKE: [f32; 3] = [16.0, 18.0, 16.0];
+const COS: f32 = 1.0;
+const SIN: f32 = 0.0;
+const ROTATE: bool = false;
 const BACKGROUND_ALPHA: f32 = 0.0;
 const SCALE: f32 = 0.92;
 const DOT_RATIO: f32 = 0.125;
@@ -144,24 +134,76 @@ const fn rasterize() -> [u8; OUT] {
 }
 
 
-// Spawn order is the array order. No modules, worlds, indices or library crate.
-static SCENE: [SpriteSpec; 3] = [
-    SpriteSpec {
-        rect: Rect { x: 0.0, y: 0.0, w: 1.0, h: 1.0 },
-        color: 0x0a0a0d,
-        icon: false,
-    },
-    SpriteSpec {
-        rect: Rect { x: 0.0, y: 0.0, w: 0.333, h: 1.0 },
-        color: 0x18181f,
-        icon: false,
-    },
-    SpriteSpec {
-        rect: Rect { x: 24.0, y: 24.0, w: 0.16, h: 0.16 },
-        color: 0xffffff,
-        icon: true,
-    },
-];
+const NAV_SIDE: usize = 24;
+const NAV_OUT: usize = NAV_SIDE * NAV_SIDE * 4;
+static HOME_ICON: [u8; NAV_OUT] = rasterize_nav(true);
+static GRID_ICON: [u8; NAV_OUT] = rasterize_nav(false);
+
+#[inline(always)]
+const fn segment(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32, width: f32) -> bool {
+    let vx = bx - ax;
+    let vy = by - ay;
+    let raw = ((px - ax) * vx + (py - ay) * vy) / (vx * vx + vy * vy);
+    let t = if raw < 0.0 { 0.0 } else if raw > 1.0 { 1.0 } else { raw };
+    let dx = px - (ax + vx * t);
+    let dy = py - (ay + vy * t);
+    dx * dx + dy * dy <= width * width
+}
+
+#[inline(always)]
+const fn outline(px: f32, py: f32, left: f32, top: f32, right: f32, bottom: f32) -> bool {
+    segment(px, py, left, top, right, top, 0.85)
+        || segment(px, py, right, top, right, bottom, 0.85)
+        || segment(px, py, right, bottom, left, bottom, 0.85)
+        || segment(px, py, left, bottom, left, top, 0.85)
+}
+
+#[inline(always)]
+const fn nav_pixel(x: f32, y: f32, home: bool) -> bool {
+    if home {
+        segment(x, y, 3.0, 11.0, 12.0, 2.0, 0.9)
+            || segment(x, y, 12.0, 2.0, 21.0, 11.0, 0.9)
+            || segment(x, y, 5.0, 10.0, 5.0, 21.0, 0.9)
+            || segment(x, y, 19.0, 10.0, 19.0, 21.0, 0.9)
+            || segment(x, y, 5.0, 21.0, 19.0, 21.0, 0.9)
+            || outline(x, y, 10.0, 15.0, 14.0, 21.0)
+    } else {
+        outline(x, y, 2.0, 2.0, 10.0, 10.0)
+            || outline(x, y, 14.0, 2.0, 22.0, 10.0)
+            || outline(x, y, 2.0, 14.0, 10.0, 22.0)
+            || outline(x, y, 14.0, 14.0, 22.0, 22.0)
+    }
+}
+
+const fn rasterize_nav(home: bool) -> [u8; NAV_OUT] {
+    let mut pixels = [0u8; NAV_OUT];
+    let mut y = 0usize;
+    while y < NAV_SIDE {
+        let mut x = 0usize;
+        while x < NAV_SIDE {
+            let mut hits = 0u32;
+            let mut sy = 0usize;
+            while sy < 2 {
+                let mut sx = 0usize;
+                while sx < 2 {
+                    if nav_pixel(x as f32 + (sx as f32 + 0.5) * 0.5, y as f32 + (sy as f32 + 0.5) * 0.5, home) {
+                        hits += 1;
+                    }
+                    sx += 1;
+                }
+                sy += 1;
+            }
+            let offset = (y * NAV_SIDE + x) * 4;
+            pixels[offset] = 208;
+            pixels[offset + 1] = 208;
+            pixels[offset + 2] = 200;
+            pixels[offset + 3] = (hits * 255 / 4) as u8;
+            x += 1;
+        }
+        y += 1;
+    }
+    pixels
+}
 
 #[inline(always)]
 fn color(hex: u32) -> Color {
@@ -172,64 +214,186 @@ fn color(hex: u32) -> Color {
     )
 }
 
-#[inline(always)]
-fn layout(place: Place, width: f32, height: f32) -> (Vec2, f32, f32) {
-    let rect = place.rect;
-    let projected_w = width * rect.w;
-    let projected_h = height * rect.h;
-    let size = if place.square {
-        Vec2::splat(projected_w.min(projected_h))
-    } else {
-        Vec2::new(projected_w, projected_h)
-    };
-    (
-        size,
-        rect.x + (projected_w - width) * 0.5,
-        (height - projected_h) * 0.5 - rect.y,
+fn rgba_image(side: u32, rgba: &[u8]) -> Image {
+    Image::new(
+        Extent3d { width: side, height: side, depth_or_array_layers: 1 },
+        TextureDimension::D2,
+        rgba.to_vec(),
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::RENDER_WORLD,
     )
 }
 
-fn setup(
-    mut commands: Commands,
-    windows: Query<&Window, With<PrimaryWindow>>,
-    mut images: ResMut<Assets<Image>>,
-) {
-    commands.spawn((Camera2d, bevy::core_pipeline::tonemapping::Tonemapping::None));
-    let Some(window) = windows.iter().next() else { return; };
-    let (width, height) = (window.width(), window.height());
+fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+    let yin_yang = images.add(rgba_image(SIZE as u32, &YIN_YANG));
+    let home = images.add(rgba_image(NAV_SIDE as u32, &HOME_ICON));
+    let grid = images.add(rgba_image(NAV_SIDE as u32, &GRID_ICON));
+    commands.spawn((Camera2d, bevy::core_pipeline::tonemapping::Tonemapping::None, IsDefaultUiCamera));
 
-    for (z, spec) in SCENE.iter().enumerate() {
-        let place = Place { rect: spec.rect, square: spec.icon };
-        let (size, x, y) = layout(place, width, height);
-        let mut sprite = Sprite {
-            color: color(spec.color),
-            custom_size: Some(size),
-            alpha_mode: bevy::sprite::SpriteAlphaMode::Blend,
-            ..default()
-        };
-        if spec.icon {
-            sprite.image = images.add(Image::new(
-                Extent3d { width: SIZE as u32, height: SIZE as u32, depth_or_array_layers: 1 },
-                TextureDimension::D2,
-                YIN_YANG.to_vec(),
-                TextureFormat::Rgba8UnormSrgb,
-                RenderAssetUsages::RENDER_WORLD,
+    commands.spawn(Node {
+        width: percent(100),
+        height: percent(100),
+        ..default()
+    }).with_children(|root| {
+        root.spawn((
+            Node {
+                width: percent(33.333),
+                height: percent(100),
+                padding: UiRect::axes(px(33), px(36)),
+                flex_direction: FlexDirection::Column,
+                border: UiRect::right(px(1)),
+                ..default()
+            },
+            BackgroundColor(color(0x181818)),
+            BorderColor::all(color(0x303030)),
+        )).with_children(|panel| {
+            panel.spawn(Node {
+                height: px(90),
+                align_items: AlignItems::Center,
+                column_gap: px(16),
+                flex_shrink: 0.0,
+                ..default()
+            }).with_children(|header| {
+                header.spawn((
+                    Node {
+                        width: px(90),
+                        height: px(90),
+                        padding: UiRect::all(px(14)),
+                        border: UiRect::all(px(1)),
+                        border_radius: BorderRadius::all(px(23)),
+                        flex_shrink: 0.0,
+                        ..default()
+                    },
+                    BackgroundColor(color(0x151515)),
+                    BorderColor::all(color(0x343434)),
+                    children![(Node { width: percent(100), height: percent(100), ..default() }, ImageNode::new(yin_yang))],
+                ));
+                header.spawn((
+                    Text::new("Linux Subsystem for Arxumbra"),
+                    TextFont { font_size: FontSize::Px(22.0), ..default() },
+                    TextColor(color(0xf0f0ec)),
+                    TextLayout::no_wrap(),
+                ));
+            });
+            panel.spawn((
+                Node {
+                    width: percent(92),
+                    height: px(1),
+                    margin: UiRect::new(px(0), px(0), px(36), px(34)),
+                    flex_shrink: 0.0,
+                    ..default()
+                },
+                BackgroundColor(color(0x303030)),
             ));
+            panel.spawn(Node {
+                width: percent(100),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(20),
+                ..default()
+            }).with_children(|nav| {
+                for (index, label, icon) in [(0u8, "Home", home), (1u8, "Extension registry", grid)] {
+                    nav.spawn((
+                        Node {
+                            width: percent(100),
+                            height: px(108),
+                            padding: UiRect::left(px(28)),
+                            border: UiRect::all(px(1)),
+                            border_radius: BorderRadius::all(px(20)),
+                            align_items: AlignItems::Center,
+                            column_gap: px(20),
+                            flex_shrink: 0.0,
+                            ..default()
+                        },
+                        Button,
+                        Nav(index),
+                        BackgroundColor(color(if index == 0 { 0x303030 } else { 0x181818 })),
+                        BorderColor::all(color(if index == 0 { 0x555555 } else { 0x303030 })),
+                    )).with_children(|button| {
+                        button.spawn((
+                            Node {
+                                position_type: PositionType::Absolute,
+                                left: px(6),
+                                top: px(22),
+                                width: px(4),
+                                height: px(62),
+                                border_radius: BorderRadius::all(px(2)),
+                                ..default()
+                            },
+                            Mark(index),
+                            BackgroundColor(color(0xd0d0c8)),
+                            if index == 0 { Visibility::Visible } else { Visibility::Hidden },
+                        ));
+                        button.spawn((
+                            Node { width: px(24), height: px(24), flex_shrink: 0.0, ..default() },
+                            ImageNode::new(icon),
+                        ));
+                        button.spawn((
+                            Text::new(label),
+                            TextFont { font_size: FontSize::Px(26.0), ..default() },
+                            TextColor(color(0xf0f0ec)),
+                            TextLayout::no_wrap(),
+                        ));
+                    });
+                }
+            });
+        });
+
+        root.spawn((
+            Node { width: percent(66.667), height: percent(100), ..default() },
+            BackgroundColor(color(0x0a0a0a)),
+        )).with_children(|content| {
+            content.spawn((Node { display: Display::None, ..default() }, View(0)));
+            content.spawn((
+                Node {
+                    display: Display::None,
+                    width: percent(100),
+                    height: percent(100),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(12),
+                    ..default()
+                },
+                View(1),
+                children![
+                    (Text::new("Extension registry"), TextFont { font_size: FontSize::Px(30.0), ..default() }, TextColor(color(0xd0d0c8))),
+                    (Text::new("No extensions installed"), TextFont { font_size: FontSize::Px(16.0), ..default() }, TextColor(color(0x686868))),
+                ],
+            ));
+        });
+    });
+}
+
+fn navigate(
+    mut page: ResMut<Page>,
+    input: Query<(&Interaction, &Nav), Changed<Interaction>>,
+) {
+    for (interaction, nav) in &input {
+        if *interaction == Interaction::Pressed && page.0 != nav.0 {
+            page.0 = nav.0;
         }
-        commands.spawn((sprite, Transform::from_xyz(x, y, z as f32), place));
     }
 }
 
-fn resize(
-    mut events: MessageReader<WindowResized>,
-    mut sprites: Query<(&Place, &mut Sprite, &mut Transform)>,
+fn paint(
+    page: Res<Page>,
+    mut buttons: Query<(&Nav, Ref<Interaction>, &mut BackgroundColor, &mut BorderColor)>,
+    mut marks: Query<(&Mark, &mut Visibility)>,
+    mut views: Query<(&View, &mut Node), Without<Nav>>,
 ) {
-    let Some(event) = events.read().last() else { return; };
-    for (&place, mut sprite, mut transform) in &mut sprites {
-        let (size, x, y) = layout(place, event.width, event.height);
-        sprite.custom_size = Some(size);
-        transform.translation.x = x;
-        transform.translation.y = y;
+    let changed = page.is_changed() || buttons.iter().any(|(_, interaction, _, _)| interaction.is_changed());
+    if !changed { return; }
+    for (nav, interaction, mut background, mut border) in &mut buttons {
+        let active = page.0 == nav.0;
+        let hover = *interaction != Interaction::None;
+        background.0 = color(if active { 0x303030 } else if hover { 0x242424 } else { 0x181818 });
+        border.set_all(color(if active { 0x555555 } else if hover { 0x444444 } else { 0x303030 }));
+    }
+    for (mark, mut visibility) in &mut marks {
+        *visibility = if page.0 == mark.0 { Visibility::Visible } else { Visibility::Hidden };
+    }
+    for (view, mut node) in &mut views {
+        node.display = if page.0 == view.0 { Display::Flex } else { Display::None };
     }
 }
 
@@ -290,6 +454,9 @@ fn run() {
         bevy::core_pipeline::CorePipelinePlugin,
         bevy::sprite::SpritePlugin,
         bevy::sprite_render::SpriteRenderPlugin,
+        bevy::text::TextPlugin,
+        bevy::ui::UiPlugin,
+        bevy::ui_render::UiRenderPlugin,
     ));
 
     #[cfg(not(target_os = "android"))]
@@ -301,8 +468,9 @@ fn run() {
         bevy::winit::WinitSettings::desktop_app()
     })
     .insert_resource(ClearColor(Color::BLACK))
+    .insert_resource(Page(0))
     .add_systems(Startup, setup)
-    .add_systems(Update, resize)
+    .add_systems(Update, (navigate, paint).chain())
     .run();
 }
 
