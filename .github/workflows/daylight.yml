@@ -1,181 +1,87 @@
+name: Daylight
 on:
   workflow_dispatch:
-
 permissions:
   contents: read
-
+concurrency:
+  group: daylight
+  cancel-in-progress: true
+env:
+  RUSTUP_TOOLCHAIN: "1.100.1"
+  CARGO_TERM_COLOR: never
+  CARGO_TERM_VERBOSE: "false"
 jobs:
-  j1:
-    name: aarch64-Android-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0
-    runs-on: ubuntu-26.04
+  build:
+    name: ${{ matrix.p }}-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { p: aarch64-Android, os: ubuntu-26.04,     t: aarch64-linux-android,   k: android, x: .apk }
+          - { p: x86_64-Android,  os: ubuntu-26.04,     t: x86_64-linux-android,    k: android, x: .apk }
+          - { p: aarch64-Linux,   os: ubuntu-26.04-arm, t: aarch64-unknown-linux-gnu, k: linux, rf: "-C link-arg=-fuse-ld=mold" }
+          - { p: x86_64-Linux,    os: ubuntu-26.04,     t: x86_64-unknown-linux-gnu,  k: linux, rf: "-C link-arg=-fuse-ld=mold" }
+          - { p: aarch64-macOS,   os: macos-26,         t: aarch64-apple-darwin,    k: other }
+          - { p: x86_64-macOS,    os: macos-15-intel,   t: x86_64-apple-darwin,     k: other }
+          - { p: aarch64-Windows, os: windows-11-arm,   t: aarch64-pc-windows-msvc, k: other, x: .exe }
+          - { p: x86_64-Windows,  os: windows-2025,     t: x86_64-pc-windows-msvc,  k: other, x: .exe }
+    env:
+      RUSTFLAGS: ${{ matrix.rf }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112
-        with:
-          tool: sccache@0.21.0,cargo-apk2@1.6.0
+      - shell: bash
+        run: rustup toolchain install 1.100.1 --profile minimal --no-self-update --target ${{ matrix.t }} >/dev/null
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
-          shared-key: daylight-android-aarch64
-      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+          shared-key: daylight-${{ matrix.p }}
+      - if: matrix.k == 'android'
+        uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112
+        with:
+          tool: cargo-apk2@1.6.0
+      - if: matrix.k == 'android'
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
         with:
           cmdline-tools-version: "14742923"
           packages: "platform-tools platforms;android-37.0 build-tools;37.0.0 ndk;30.0.16248370"
-      - run: |
-          set -euo pipefail
-          rustup toolchain install 1.100.1 --profile minimal --no-self-update --target aarch64-linux-android >/dev/null
-          umask 077
-          trap 'rm -f "$RUNNER_TEMP/arxumbra-release.p12"' EXIT
-          printf '%s' '${{ secrets.ANDROID_KEYSTORE_BASE64 }}' | base64 -d > "$RUNNER_TEMP/arxumbra-release.p12"
-          CARGO_TERM_VERBOSE=false CARGO_TERM_COLOR=never CARGO_PROFILE_RELEASE_OPT_LEVEL=3 CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_DEBUG=false CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS=false CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=false CARGO_PROFILE_RELEASE_INCREMENTAL=false CARGO_PROFILE_RELEASE_PANIC=abort RUSTC_WRAPPER=sccache ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/30.0.16248370 CARGO_APK_RELEASE_KEYSTORE="$RUNNER_TEMP/arxumbra-release.p12" CARGO_APK_RELEASE_KEYSTORE_PASSWORD='${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang CC_aarch64_linux_android=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang CXX_aarch64_linux_android=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang++ AR_aarch64_linux_android=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar cargo +1.100.1 apk2 build --quiet --release --lib --target aarch64-linux-android >/dev/null 2>&1
-          mkdir -p delivery
-          cp target/release/apk/Android-Subsystem-for-Arxumbra.apk delivery/aarch64-Android-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0.apk
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: aarch64-Android-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0
-          path: delivery/
-          if-no-files-found: error
-          retention-days: 30
-
-  j2:
-    name: x86_64-Android-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0
-    runs-on: ubuntu-26.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112
-        with:
-          tool: sccache@0.21.0,cargo-apk2@1.6.0
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        with:
-          shared-key: daylight-android-x86_64
-      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
-        with:
-          cmdline-tools-version: "14742923"
-          packages: "platform-tools platforms;android-37.0 build-tools;37.0.0 ndk;30.0.16248370"
-      - run: |
-          set -euo pipefail
-          rustup toolchain install 1.100.1 --profile minimal --no-self-update --target x86_64-linux-android >/dev/null
-          umask 077
-          trap 'rm -f "$RUNNER_TEMP/arxumbra-release.p12"' EXIT
-          printf '%s' '${{ secrets.ANDROID_KEYSTORE_BASE64 }}' | base64 -d > "$RUNNER_TEMP/arxumbra-release.p12"
-          CARGO_TERM_VERBOSE=false CARGO_TERM_COLOR=never CARGO_PROFILE_RELEASE_OPT_LEVEL=3 CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_DEBUG=false CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS=false CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=false CARGO_PROFILE_RELEASE_INCREMENTAL=false CARGO_PROFILE_RELEASE_PANIC=abort RUSTC_WRAPPER=sccache ANDROID_NDK_ROOT=/usr/local/lib/android/sdk/ndk/30.0.16248370 CARGO_APK_RELEASE_KEYSTORE="$RUNNER_TEMP/arxumbra-release.p12" CARGO_APK_RELEASE_KEYSTORE_PASSWORD='${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang CC_x86_64_linux_android=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang CXX_x86_64_linux_android=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android24-clang++ AR_x86_64_linux_android=/usr/local/lib/android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar cargo +1.100.1 apk2 build --quiet --release --lib --target x86_64-linux-android >/dev/null 2>&1
-          mkdir -p delivery
-          cp target/release/apk/Android-Subsystem-for-Arxumbra.apk delivery/x86_64-Android-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0.apk
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: x86_64-Android-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0
-          path: delivery/
-          if-no-files-found: error
-          retention-days: 30
-
-  j3:
-    name: aarch64-Linux-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0
-    runs-on: ubuntu-26.04-arm
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112
-        with:
-          tool: sccache@0.21.0
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        with:
-          shared-key: daylight-linux-aarch64
-      - run: |
-          set -euo pipefail
-          sudo apt-get update -qq >/dev/null
-          sudo apt-get install -y -qq --no-install-recommends mold libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxkbcommon-dev libwayland-dev libasound2-dev libudev-dev pkg-config >/dev/null
-          rustup toolchain install 1.100.1 --profile minimal --no-self-update --target aarch64-unknown-linux-gnu >/dev/null
-          cargo +1.100.1 build --quiet --release --bin Android-Subsystem-for-Arxumbra --target aarch64-unknown-linux-gnu --config 'term.verbose=false' --config 'term.color="never"' --config profile.release.opt-level=3 --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 --config 'profile.release.strip="symbols"' --config profile.release.debug=false --config profile.release.debug-assertions=false --config profile.release.overflow-checks=false --config profile.release.incremental=false --config 'profile.release.panic="abort"' --config 'build.rustc-wrapper="sccache"' --config 'target.aarch64-unknown-linux-gnu.rustflags=["-C","link-arg=-fuse-ld=mold"]' >/dev/null 2>&1
-          mkdir -p delivery
-          cp target/aarch64-unknown-linux-gnu/release/Android-Subsystem-for-Arxumbra delivery/aarch64-Linux-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: aarch64-Linux-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0
-          path: delivery/
-          if-no-files-found: error
-          retention-days: 30
-
-  j4:
-    name: x86_64-Linux-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0
-    runs-on: ubuntu-26.04
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112
-        with:
-          tool: sccache@0.21.0
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        with:
-          shared-key: daylight-linux-x86_64
-      - run: |
-          set -euo pipefail
-          sudo apt-get update -qq >/dev/null
-          sudo apt-get install -y -qq --no-install-recommends mold libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxkbcommon-dev libwayland-dev libasound2-dev libudev-dev pkg-config >/dev/null
-          rustup toolchain install 1.100.1 --profile minimal --no-self-update --target x86_64-unknown-linux-gnu >/dev/null
-          cargo +1.100.1 build --quiet --release --bin Android-Subsystem-for-Arxumbra --target x86_64-unknown-linux-gnu --config 'term.verbose=false' --config 'term.color="never"' --config profile.release.opt-level=3 --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 --config 'profile.release.strip="symbols"' --config profile.release.debug=false --config profile.release.debug-assertions=false --config profile.release.overflow-checks=false --config profile.release.incremental=false --config 'profile.release.panic="abort"' --config 'build.rustc-wrapper="sccache"' --config 'target.x86_64-unknown-linux-gnu.rustflags=["-C","link-arg=-fuse-ld=mold"]' >/dev/null 2>&1
-          mkdir -p delivery
-          cp target/x86_64-unknown-linux-gnu/release/Android-Subsystem-for-Arxumbra delivery/x86_64-Linux-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: x86_64-Linux-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0
-          path: delivery/
-          if-no-files-found: error
-          retention-days: 30
-
-  j5:
-    name: aarch64-macOS-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112
-        with:
-          tool: sccache@0.21.0
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        with:
-          shared-key: daylight-macos-aarch64
-      - run: |
-          set -euo pipefail
-          rustup toolchain install 1.100.1 --profile minimal --no-self-update --target aarch64-apple-darwin >/dev/null
-          cargo +1.100.1 build --quiet --release --bin Android-Subsystem-for-Arxumbra --target aarch64-apple-darwin --config 'term.verbose=false' --config 'term.color="never"' --config profile.release.opt-level=3 --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 --config 'profile.release.strip="symbols"' --config profile.release.debug=false --config profile.release.debug-assertions=false --config profile.release.overflow-checks=false --config profile.release.incremental=false --config 'profile.release.panic="abort"' --config 'build.rustc-wrapper="sccache"' >/dev/null 2>&1
-          mkdir -p delivery
-          cp target/aarch64-apple-darwin/release/Android-Subsystem-for-Arxumbra delivery/aarch64-macOS-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: aarch64-macOS-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0
-          path: delivery/
-          if-no-files-found: error
-          retention-days: 30
-
-  j6:
-    name: x86_64-Windows-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0
-    runs-on: windows-2025
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: taiki-e/install-action@8ec25d6ca4de8cb6c8261af8377a9b9bab4fa112
-        with:
-          tool: sccache@0.21.0
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        with:
-          shared-key: daylight-windows-x86_64
-      - shell: pwsh
+      - if: matrix.k == 'linux'
         run: |
-          $ErrorActionPreference = "Stop"
-          rustup toolchain install 1.100.1 --profile minimal --no-self-update --target x86_64-pc-windows-msvc *> $null
-          cargo +1.100.1 build --quiet --release --bin Android-Subsystem-for-Arxumbra --target x86_64-pc-windows-msvc --config 'term.verbose=false' --config 'term.color="never"' --config profile.release.opt-level=3 --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 --config 'profile.release.strip="symbols"' --config profile.release.debug=false --config 'profile.release.debug-assertions=false' --config profile.release.overflow-checks=false --config profile.release.incremental=false --config 'profile.release.panic="abort"' --config 'build.rustc-wrapper="sccache"' *> $null
-          New-Item -ItemType Directory -Force -Path delivery | Out-Null
-          Copy-Item target/x86_64-pc-windows-msvc/release/Android-Subsystem-for-Arxumbra.exe delivery/x86_64-Windows-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0.exe
+          sudo apt-get update -qq >/dev/null
+          sudo apt-get install -y -qq --no-install-recommends mold libx11-dev libxi-dev libxrandr-dev libxcursor-dev libxkbcommon-dev libwayland-dev libasound2-dev libudev-dev pkg-config >/dev/null
+      - shell: bash
+        env:
+          P: ${{ matrix.p }}
+          K: ${{ matrix.k }}
+          T: ${{ matrix.t }}
+          X: ${{ matrix.x }}
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          CARGO_APK_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          N="$P-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0"
+          mkdir delivery
+          if [ "$K" = android ]; then
+            umask 077
+            KS="$RUNNER_TEMP/arxumbra-release.p12"
+            trap 'rm -f "$KS"' EXIT
+            printf %s "$KS_B64" | base64 -d >"$KS"
+            NDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk/30.0.16248370"
+            BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+            U="${T//-/_}"
+            export ANDROID_NDK_ROOT="$NDK" CARGO_APK_RELEASE_KEYSTORE="$KS" \
+              "CARGO_TARGET_${U^^}_LINKER=$BIN/${T}24-clang" "CC_$U=$BIN/${T}24-clang" \
+              "CXX_$U=$BIN/${T}24-clang++" "AR_$U=$BIN/llvm-ar"
+            cargo apk2 build --quiet --release --lib --target "$T"
+            cp target/release/apk/Android-Subsystem-for-Arxumbra.apk "delivery/$N.apk"
+          else
+            cargo build --quiet --release --bin Android-Subsystem-for-Arxumbra --target "$T"
+            cp "target/$T/release/Android-Subsystem-for-Arxumbra$X" "delivery/$N$X"
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: x86_64-Windows-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0
+          name: ${{ matrix.p }}-Subsystem-for-Arxumbra-Daylight-v0.0.0.0.0.0-s0
           path: delivery/
           if-no-files-found: error
           retention-days: 30
