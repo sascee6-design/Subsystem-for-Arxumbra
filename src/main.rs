@@ -4,6 +4,7 @@ use bevy::app::{TaskPoolOptions, TaskPoolPlugin, TaskPoolThreadAssignmentPolicy}
 use bevy::asset::RenderAssetUsages;
 use bevy::image::Image;
 use bevy::prelude::*;
+use bevy::ui::DeprecatedInteraction as NavInteraction;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 #[cfg(not(target_os = "android"))]
 use bevy::window::{MonitorSelection, WindowMode};
@@ -36,7 +37,7 @@ const COS: f32 = 1.0;
 const SIN: f32 = 0.0;
 const ROTATE: bool = false;
 const BACKGROUND_ALPHA: f32 = 0.0;
-const SCALE: f32 = 0.92;
+const SCALE: f32 = 0.81;
 const DOT_RATIO: f32 = 0.125;
 const STROKE_RATIO: f32 = 0.018;
 const CORNER_RATIO: f32 = 0.22;
@@ -304,7 +305,8 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
                             flex_shrink: 0.0,
                             ..default()
                         },
-                        Button,
+                        FocusPolicy::Block,
+                        NavInteraction::None,
                         Nav(index),
                         BackgroundColor(color(if index == 0 { 0x303030 } else { 0x181818 })),
                         BorderColor::all(color(if index == 0 { 0x555555 } else { 0x303030 })),
@@ -366,10 +368,10 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
 
 fn navigate(
     mut page: ResMut<Page>,
-    input: Query<(&Interaction, &Nav), Changed<Interaction>>,
+    input: Query<(&NavInteraction, &Nav), Changed<NavInteraction>>,
 ) {
     for (interaction, nav) in &input {
-        if *interaction == Interaction::Pressed && page.0 != nav.0 {
+        if *interaction == NavInteraction::Pressed && page.0 != nav.0 {
             page.0 = nav.0;
         }
     }
@@ -377,7 +379,7 @@ fn navigate(
 
 fn paint(
     page: Res<Page>,
-    mut buttons: Query<(&Nav, Ref<Interaction>, &mut BackgroundColor, &mut BorderColor)>,
+    mut buttons: Query<(&Nav, Ref<NavInteraction>, &mut BackgroundColor, &mut BorderColor)>,
     mut marks: Query<(&Mark, &mut Visibility)>,
     mut views: Query<(&View, &mut Node), Without<Nav>>,
 ) {
@@ -385,7 +387,7 @@ fn paint(
     if !changed { return; }
     for (nav, interaction, mut background, mut border) in &mut buttons {
         let active = page.0 == nav.0;
-        let hover = *interaction != Interaction::None;
+        let hover = *interaction != NavInteraction::None;
         background.0 = color(if active { 0x303030 } else if hover { 0x242424 } else { 0x181818 });
         border.set_all(color(if active { 0x555555 } else if hover { 0x444444 } else { 0x303030 }));
     }
