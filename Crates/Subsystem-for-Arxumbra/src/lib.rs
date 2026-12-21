@@ -4,25 +4,15 @@ pub use bevy;
 pub use bevy::prelude::bevy_main;
 pub use mimalloc::MiMalloc;
 
-use bevy::asset::{AssetId, RenderAssetUsages};
+use bevy::app::{TaskPoolOptions, TaskPoolPlugin, TaskPoolThreadAssignmentPolicy};
+use bevy::asset::RenderAssetUsages;
 use bevy::image::Image;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use bevy::window::{PrimaryWindow, WindowMode, WindowResized};
+use bevy::window::{PrimaryWindow, WindowResized};
 #[cfg(not(target_os = "android"))]
-use bevy::window::MonitorSelection;
-use core::marker::PhantomData;
+use bevy::window::{MonitorSelection, WindowMode};
 
-#[repr(C, align(32))]
-#[derive(Clone, Copy)]
-pub struct SpriteBlueprint {
-    pub rect: PercentageRect,
-    pub color: PackedRgb,
-    pub name: &'static str,
-    pub icon: &'static [u8],
-}
-
-#[repr(C, align(16))]
 #[derive(Clone, Copy)]
 pub struct PercentageRect {
     pub x: f32,
@@ -31,7 +21,6 @@ pub struct PercentageRect {
     pub h_factor: f32,
 }
 
-#[repr(C, align(16))]
 #[derive(Clone, Copy)]
 pub struct PackedRgb {
     pub r: f32,
@@ -39,23 +28,29 @@ pub struct PackedRgb {
     pub b: f32,
 }
 
-#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SpriteBlueprint {
+    pub rect: PercentageRect,
+    pub color: PackedRgb,
+    pub name: &'static str,
+    pub icon: &'static [u8],
+}
+
 #[derive(Clone, Copy)]
 pub struct WorldDesc {
     pub sprites: &'static [SpriteBlueprint],
     pub spawns: &'static [usize],
 }
 
-#[repr(C)]
 #[derive(Resource)]
-struct Scene(&'static [WorldDesc]);
+struct Worlds(&'static [WorldDesc]);
 
-#[repr(C)]
 #[derive(Component, Clone, Copy)]
-struct Rect(PercentageRect);
+struct Place(PercentageRect);
 
-#[inline(always)]
-const fn hex_nibble(b: u8) -> u8 {
+const BLACK: PackedRgb = PackedRgb { r: 0.0, g: 0.0, b: 0.0 };
+
+const fn hex(b: u8) -> u8 {
     match b {
         b'0'..=b'9' => b - b'0',
         b'a'..=b'f' => b - b'a' + 10,
@@ -64,31 +59,24 @@ const fn hex_nibble(b: u8) -> u8 {
     }
 }
 
-#[inline(always)]
 pub const fn parse_rgb(src: &str) -> PackedRgb {
     let b = src.as_bytes();
     if b.len() != 6 {
-        return PackedRgb { r: 0.0, g: 0.0, b: 0.0 };
+        return BLACK;
     }
-    let (r0, r1, g0, g1, b0, b1) = (
-        hex_nibble(b[0]),
-        hex_nibble(b[1]),
-        hex_nibble(b[2]),
-        hex_nibble(b[3]),
-        hex_nibble(b[4]),
-        hex_nibble(b[5]),
-    );
-    if (r0 | r1 | g0 | g1 | b0 | b1) > 15 {
-        return PackedRgb { r: 0.0, g: 0.0, b: 0.0 };
+    let mut v = [0.0f32; 3];
+    let mut i = 0;
+    while i < 3 {
+        let (h, l) = (hex(b[2 * i]), hex(b[2 * i + 1]));
+        if (h | l) > 15 {
+            return BLACK;
+        }
+        v[i] = ((h << 4) | l) as f32 / 255.0;
+        i += 1;
     }
-    PackedRgb {
-        r: ((r0 << 4) | r1) as f32 / 255.0,
-        g: ((g0 << 4) | g1) as f32 / 255.0,
-        b: ((b0 << 4) | b1) as f32 / 255.0,
-    }
+    PackedRgb { r: v[0], g: v[1], b: v[2] }
 }
 
-#[inline(always)]
 pub const fn str_eq(a: &str, b: &str) -> bool {
     let (x, y) = (a.as_bytes(), b.as_bytes());
     if x.len() != y.len() {
@@ -104,7 +92,6 @@ pub const fn str_eq(a: &str, b: &str) -> bool {
     true
 }
 
-#[inline(always)]
 pub const fn index_of(table: &[SpriteBlueprint], name: &str) -> usize {
     let mut i = 0;
     while i < table.len() {
@@ -122,9 +109,14 @@ pub fn project(r: PercentageRect, w: f32, h: f32) -> (f32, f32, f32, f32) {
 }
 
 #[inline(always)]
+fn layout(r: PercentageRect, w: f32, h: f32) -> (Vec2, f32, f32) {
+    let (x, y, sw, sh) = project(r, w, h);
+    (Vec2::new(sw, sh), x + (sw - w) * 0.5, (h - sh) * 0.5 - y)
+}
+
 fn spawn_all(
     mut commands: Commands,
-    scene: Res<Scene>,
+    worlds: Res<Worlds>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut images: ResMut<bevy::asset::Assets<Image>>,
 ) {
@@ -132,68 +124,56 @@ fn spawn_all(
     let Some(window) = windows.iter().next() else {
         return;
     };
-    let (ww, wh) = (window.width(), window.height());
-    let (hw, hh) = (ww * 0.5, wh * 0.5);
-    let default_img: Handle<Image> = Handle::Uuid(AssetId::<Image>::DEFAULT_UUID, PhantomData);
-    for world in scene.0 {
-        for (idx, &si) in world.spawns.iter().enumerate() {
-            let bp = &world.sprites[si];
-            let (x, y, w, h) = project(bp.rect, ww, wh);
-            let image = if bp.icon.is_empty() {
-                default_img.clone()
-            } else {
-                images.add(Image::new(
+    let (w, h) = (window.width(), window.height());
+    for world in worlds.0 {
+        for (z, &i) in world.spawns.iter().enumerate() {
+            let bp = &world.sprites[i];
+            let (size, x, y) = layout(bp.rect, w, h);
+            let mut sprite = Sprite {
+                color: Color::srgb(bp.color.r, bp.color.g, bp.color.b),
+                custom_size: Some(size),
+                alpha_mode: bevy::sprite::SpriteAlphaMode::Blend,
+                ..default()
+            };
+            if !bp.icon.is_empty() {
+                sprite.image = images.add(Image::new(
                     Extent3d { width: 64, height: 64, depth_or_array_layers: 1 },
                     TextureDimension::D2,
                     bp.icon.to_vec(),
                     TextureFormat::Rgba8UnormSrgb,
                     RenderAssetUsages::RENDER_WORLD,
-                ))
-            };
-            commands.spawn((
-                Sprite {
-                    image,
-                    texture_atlas: None,
-                    color: Color::srgb(bp.color.r, bp.color.g, bp.color.b),
-                    flip_x: false,
-                    flip_y: false,
-                    custom_size: Some(Vec2::new(w, h)),
-                    rect: None,
-                    image_mode: SpriteImageMode::Auto,
-                    alpha_mode: bevy::sprite::SpriteAlphaMode::Blend,
-                },
-                Transform::from_xyz(x + w * 0.5 - hw, hh - (y + h * 0.5), idx as f32),
-                Rect(bp.rect),
-            ));
+                ));
+            }
+            commands.spawn((sprite, Transform::from_xyz(x, y, z as f32), Place(bp.rect)));
         }
     }
 }
 
-#[inline(always)]
-fn resize(
-    mut events: MessageReader<WindowResized>,
-    mut sprites: Query<(&Rect, &mut Sprite, &mut Transform)>,
-) {
+fn resize(mut events: MessageReader<WindowResized>, mut sprites: Query<(&Place, &mut Sprite, &mut Transform)>) {
     let Some(e) = events.read().last() else {
         return;
     };
-    let (hw, hh) = (e.width * 0.5, e.height * 0.5);
-    for (rect, mut sprite, mut transform) in &mut sprites {
-        let (x, y, w, h) = project(rect.0, e.width, e.height);
-        sprite.custom_size = Some(Vec2::new(w, h));
-        transform.translation.x = x + w * 0.5 - hw;
-        transform.translation.y = hh - (y + h * 0.5);
+    for (place, mut sprite, mut transform) in &mut sprites {
+        let (size, x, y) = layout(place.0, e.width, e.height);
+        sprite.custom_size = Some(size);
+        transform.translation.x = x;
+        transform.translation.y = y;
     }
 }
 
-#[inline(always)]
+fn pool(max_threads: usize, percent: f32) -> TaskPoolThreadAssignmentPolicy {
+    TaskPoolThreadAssignmentPolicy {
+        min_threads: 1,
+        max_threads,
+        percent,
+        on_thread_spawn: None,
+        on_thread_destroy: None,
+    }
+}
+
 pub fn run(worlds: &'static [WorldDesc]) {
-    let mut wp = WindowPlugin::default();
-    if let Some(win) = wp.primary_window.as_mut() {
-        #[cfg(target_os = "android")]
-        {
-            win.mode = WindowMode::Windowed;
-        }
+    let mut window_plugin = WindowPlugin::default();
+    if let Some(win) = window_plugin.primary_window.as_mut() {
         #[cfg(not(target_os = "android"))]
         {
             win.mode = WindowMode::BorderlessFullscreen(MonitorSelection::Current);
@@ -203,38 +183,20 @@ pub fn run(worlds: &'static [WorldDesc]) {
 
     let mut app = App::new();
     app.add_plugins((
-        bevy::app::TaskPoolPlugin {
-            task_pool_options: bevy::app::TaskPoolOptions {
+        TaskPoolPlugin {
+            task_pool_options: TaskPoolOptions {
                 min_total_threads: 1,
                 max_total_threads: usize::MAX,
-                io: bevy::app::TaskPoolThreadAssignmentPolicy {
-                    min_threads: 1,
-                    max_threads: 4,
-                    percent: 0.25,
-                    on_thread_spawn: None,
-                    on_thread_destroy: None,
-                },
-                async_compute: bevy::app::TaskPoolThreadAssignmentPolicy {
-                    min_threads: 1,
-                    max_threads: 4,
-                    percent: 0.25,
-                    on_thread_spawn: None,
-                    on_thread_destroy: None,
-                },
-                compute: bevy::app::TaskPoolThreadAssignmentPolicy {
-                    min_threads: 1,
-                    max_threads: usize::MAX,
-                    percent: 1.0,
-                    on_thread_spawn: None,
-                    on_thread_destroy: None,
-                },
+                io: pool(4, 0.25),
+                async_compute: pool(4, 0.25),
+                compute: pool(usize::MAX, 1.0),
             },
         },
         bevy::time::TimePlugin,
         bevy::transform::TransformPlugin,
         bevy::diagnostic::FrameCountPlugin,
         bevy::input::InputPlugin,
-        wp,
+        window_plugin,
         bevy::asset::AssetPlugin {
             file_path: String::from("assets"),
             processed_file_path: String::from("imported_assets/Default"),
@@ -249,9 +211,7 @@ pub fn run(worlds: &'static [WorldDesc]) {
     ))
     .add_plugins((
         bevy::render::RenderPlugin::default(),
-        bevy::image::ImagePlugin {
-            default_sampler: bevy::image::ImageSamplerDescriptor::nearest(),
-        },
+        bevy::image::ImagePlugin { default_sampler: bevy::image::ImageSamplerDescriptor::nearest() },
         bevy::mesh::MeshPlugin,
         bevy::camera::CameraPlugin,
         bevy::core_pipeline::CorePipelinePlugin,
@@ -262,16 +222,16 @@ pub fn run(worlds: &'static [WorldDesc]) {
     #[cfg(not(target_os = "android"))]
     app.add_plugins(bevy::render::pipelined_rendering::PipelinedRenderingPlugin);
 
-    #[cfg(target_os = "android")]
-    app.insert_resource(bevy::winit::WinitSettings::game());
-    #[cfg(not(target_os = "android"))]
-    app.insert_resource(bevy::winit::WinitSettings::desktop_app());
-
-    app.insert_resource(ClearColor(Color::srgb(0.0, 0.0, 0.0)))
-        .insert_resource(Scene(worlds))
-        .add_systems(Startup, spawn_all)
-        .add_systems(Update, resize)
-        .run();
+    app.insert_resource(if cfg!(target_os = "android") {
+        bevy::winit::WinitSettings::game()
+    } else {
+        bevy::winit::WinitSettings::desktop_app()
+    })
+    .insert_resource(ClearColor(Color::BLACK))
+    .insert_resource(Worlds(worlds))
+    .add_systems(Startup, spawn_all)
+    .add_systems(Update, resize)
+    .run();
 }
 
 #[macro_export]
@@ -285,7 +245,6 @@ macro_rules! bootstrap {
         #[cfg(target_os = "android")]
         use $crate::bevy;
         #[cfg(not(target_os = "android"))]
-        #[inline(always)]
         fn main() {
             $crate::run(WORLDS);
         }
