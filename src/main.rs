@@ -6,12 +6,24 @@ use bevy::image::Image;
 use bevy::prelude::*;
 use bevy::ui::DeprecatedInteraction as NavInteraction;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use bevy::window::{PrimaryWindow, WindowResized};
 #[cfg(not(target_os = "android"))]
 use bevy::window::{MonitorSelection, WindowMode};
 use mimalloc::MiMalloc;
 
 #[global_allocator]
 static ALLOCATOR: MiMalloc = MiMalloc;
+
+#[cfg(target_os = "android")]
+const APP_TITLE: &str = "Android-Subsystem-for-Arxumbra";
+#[cfg(target_os = "linux")]
+const APP_TITLE: &str = "Linux-Subsystem-for-Arxumbra";
+#[cfg(target_os = "macos")]
+const APP_TITLE: &str = "macOS-Subsystem-for-Arxumbra";
+#[cfg(target_os = "windows")]
+const APP_TITLE: &str = "Windows-Subsystem-for-Arxumbra";
+#[cfg(not(any(target_os = "android", target_os = "linux", target_os = "macos", target_os = "windows")))]
+const APP_TITLE: &str = "Subsystem-for-Arxumbra";
 
 #[derive(Resource)]
 struct Page(u8);
@@ -221,7 +233,7 @@ fn rgba_image(side: u32, rgba: &[u8]) -> Image {
         TextureDimension::D2,
         rgba.to_vec(),
         TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::RENDER_WORLD,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
     )
 }
 
@@ -267,10 +279,10 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
                     },
                     BackgroundColor(color(0x151515)),
                     BorderColor::all(color(0x343434)),
-                    children![(Node { width: percent(100), height: percent(100), ..default() }, ImageNode::new(yin_yang))],
+                    children![(Node { width: percent(100), height: percent(100), ..default() }, ImageNode { image: yin_yang, color: Color::WHITE, ..default() })],
                 ));
                 header.spawn((
-                    Text::new("Linux Subsystem for Arxumbra"),
+                    Text::new(APP_TITLE),
                     TextFont { font_size: FontSize::Px(22.0), ..default() },
                     TextColor(color(0xf0f0ec)),
                     TextLayout::no_wrap(),
@@ -366,6 +378,20 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     });
 }
 
+fn scale_ui(
+    mut resized: MessageReader<WindowResized>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    mut ui_scale: ResMut<UiScale>,
+) {
+    let changed = resized.read().last().is_some();
+    if !changed && !ui_scale.is_added() { return; }
+    let Some(window) = windows.iter().next() else { return; };
+    let scale = (window.width() / 1920.0).min(window.height() / 1080.0).clamp(0.15, 2.0);
+    if (ui_scale.0 - scale).abs() > 0.0001 {
+        ui_scale.0 = scale;
+    }
+}
+
 fn navigate(
     mut page: ResMut<Page>,
     input: Query<(&NavInteraction, &Nav), Changed<NavInteraction>>,
@@ -418,6 +444,7 @@ fn run() {
             primary.mode = WindowMode::BorderlessFullscreen(MonitorSelection::Current);
         }
         primary.decorations = false;
+        primary.title = APP_TITLE.into();
     }
 
     let mut app = App::new();
@@ -472,6 +499,7 @@ fn run() {
     .insert_resource(ClearColor(Color::BLACK))
     .insert_resource(Page(0))
     .add_systems(Startup, setup)
+    .add_systems(Update, scale_ui)
     .add_systems(Update, (navigate, paint).chain())
     .run();
 }
