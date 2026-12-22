@@ -1,6 +1,6 @@
 [package]
 name = "android-subsystem-for-arxumbra"
-version = "0.5.3"
+version = "0.6.0"
 edition = "2024"
 publish = false
 autobins = false
@@ -11,7 +11,7 @@ path = "src/main.rs"
 crate-type = ["cdylib"]
 
 [[bin]]
-name = "Android-Subsystem-for-Arxumbra"
+name = "Subsystem-for-Arxumbra"
 path = "src/main.rs"
 
 [dependencies]
@@ -68,7 +68,7 @@ min_sdk_version = 24
 target_sdk_version = 37
 
 [package.metadata.android.application]
-label = "Android Subsystem for Arxumbra"
+label = "Android-Subsystem-for-Arxumbra"
 theme = "@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
 has_code = true
 
