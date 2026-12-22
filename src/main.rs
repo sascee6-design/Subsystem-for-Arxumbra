@@ -38,8 +38,8 @@ struct Mark(u8);
 struct View(u8);
 
 // Compile-time Yin-Yang. These constants live directly in main.rs.
-const SIZE: usize = 128;
-const SAMPLES: usize = 2;
+const SIZE: usize = 512;
+const SAMPLES: usize = 4;
 const OUT: usize = SIZE * SIZE * 4;
 const DARK: [f32; 3] = [16.0, 18.0, 16.0];
 const LIGHT: [f32; 3] = [242.0, 244.0, 236.0];
@@ -51,7 +51,7 @@ const ROTATE: bool = false;
 const BACKGROUND_ALPHA: f32 = 0.0;
 const SCALE: f32 = 0.92;
 const DOT_RATIO: f32 = 0.125;
-const STROKE_RATIO: f32 = 0.018;
+const STROKE_RATIO: f32 = 0.052;
 const CORNER_RATIO: f32 = 0.22;
 
 static YIN_YANG: [u8; OUT] = rasterize();
